@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>For You — Bibin Binoy</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #07090a;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    canvas { display: block; max-width: 100%; max-height: 100%; }
+    #start-screen {
+      position: fixed;
+      inset: 0;
+      background: #07090a;
+      color: #eef4f6;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      z-index: 10;
+      transition: opacity 0.6s ease;
+    }
+    #start-screen.hide { opacity: 0; pointer-events: none; }
+    .tap { font-size: 16px; letter-spacing: 0.14em; text-transform: uppercase; color: #4fd1c5; }
+    .by { font-size: 12px; color: #8b989e; }
+    #note {
+      position: fixed;
+      bottom: 20px;
+      color: rgba(238, 244, 246, 0.75);
+      font-size: 13px;
+      letter-spacing: 0.06em;
+      opacity: 0;
+      transition: opacity 1s ease;
+      pointer-events: none;
+    }
+    #note.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div id="start-screen">
+    <div class="tap">Touch the screen</div>
+    <div class="by">from Bibin Binoy</div>
+  </div>
+
+  <canvas id="c"></canvas>
+  <div id="note">— Bibin Binoy</div>
+
+  <script>
+    const IMAGE_SRC = "photo.jpg";
+    const CHARS = " .:-=+*#%?70@";
+
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d");
+    const startScreen = document.getElementById("start-screen");
+    const note = document.getElementById("note");
+
+    let dots = [];
+    let started = false;
+
+    const img = new Image();
+    img.src = IMAGE_SRC;
+    img.onload = prep;
+    img.onerror = () => {
+      startScreen.querySelector(".tap").textContent = "Image not found — check filename";
+    };
+
+    function clamp(n) { return Math.max(0, Math.min(255, Math.round(n))); }
+
+    function prep() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      canvas.width = w;
+      canvas.height = h;
+
+      const scale = Math.min((w * 0.9) / img.width, (h * 0.8) / img.height);
+      const drawW = img.width * scale;
+      const drawH = img.height * scale;
+      const startX = (w - drawW) / 2;
+      const startY = (h - drawH) / 2;
+
+      const cols = w < 600 ? 84 : 120;
+      const stepX = drawW / cols;
+      const stepY = stepX * 1.65;
+      const rows = Math.floor(drawH / stepY);
+
+      const temp = document.createElement("canvas");
+      temp.width = cols;
+      temp.height = rows;
+      const tctx = temp.getContext("2d");
+      tctx.drawImage(img, 0, 0, cols, rows);
+      const px = tctx.getImageData(0, 0, cols, rows).data;
+
+      dots = [];
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = (y * cols + x) * 4;
+          const r = clamp((px[i] - 128) * 1.25 + 128);
+          const g = clamp((px[i + 1] - 128) * 1.25 + 128);
+          const b = clamp((px[i + 2] - 128) * 1.25 + 128);
+          const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          const ch = CHARS[Math.min(CHARS.length - 1, Math.floor((lum / 255) * CHARS.length))];
+          if (ch === " ") continue;
+
+          dots.push({
+            ch,
+            color: `rgb(${clamp(r * 1.3 + 15)}, ${clamp(g * 1.3 + 15)}, ${clamp(b * 1.3 + 15)})`,
+            x: startX + x * stepX,
+            y: -20 - Math.random() * 260,
+            tx: startX + x * stepX,
+            ty: startY + y * stepY,
+            vy: 0,
+            gravity: 0.35 + Math.random() * 0.25,
+            size: Math.max(5, Math.round(stepY * 0.92)),
+            delay: x * 0.4 + Math.random() * 12
+          });
+        }
+      }
+    }
+
+    let t = 0;
+    function loop() {
+      t++;
+      ctx.fillStyle = "rgba(7, 9, 10, 0.4)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      let done = 0;
+      for (let i = 0; i < dots.length; i++) {
+        const d = dots[i];
+        if (t > d.delay) {
+          d.vy += d.gravity;
+          d.y += d.vy;
+          if (d.y >= d.ty) {
+            d.y = d.ty;
+            d.vy *= -0.25;
+            if (Math.abs(d.vy) < 0.8) d.vy = 0;
+          }
+        }
+        if (d.y === d.ty && d.vy === 0) done++;
+
+        ctx.font = `${d.size}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+        ctx.fillStyle = d.color;
+        ctx.fillText(d.ch, d.x, d.y);
+      }
+
+      if (done > dots.length * 0.85) note.classList.add("show");
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener("pointerdown", () => {
+      if (!started && dots.length) {
+        started = true;
+        startScreen.classList.add("hide");
+        loop();
+      }
+    });
+  </script>
+</body>
+</html>

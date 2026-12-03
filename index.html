@@ -32,29 +32,31 @@
       text-align: center;
       padding: 24px;
       gap: 14px;
-      transition: opacity 0.85s ease, transform 0.85s ease;
+      transition: opacity 0.6s ease;
     }
-    .screen.hide {
+    .screen.fade-out {
       opacity: 0;
-      transform: scale(1.03);
       pointer-events: none;
     }
+    .screen.hidden {
+      display: none;
+    }
 
-    #open-page { z-index: 20; }
+    #open-page { z-index: 30; }
     .greet-main {
       font-size: clamp(22px, 5vw, 32px);
       font-weight: 600;
       letter-spacing: 0.04em;
       color: #4fd1c5;
       text-shadow: 0 0 18px rgba(79, 209, 197, 0.35);
-      animation: fadeUp 0.9s ease forwards;
+      animation: fadeUp 0.8s ease forwards;
     }
     .greet-sub {
       font-size: clamp(16px, 3.8vw, 22px);
       color: #d8e4e8;
       letter-spacing: 0.03em;
       opacity: 0;
-      animation: fadeUp 0.9s ease 0.4s forwards;
+      animation: fadeUp 0.8s ease 0.35s forwards;
     }
     .go-btn {
       margin-top: 24px;
@@ -68,7 +70,7 @@
       letter-spacing: 0.08em;
       cursor: pointer;
       opacity: 0;
-      animation: fadeUp 0.9s ease 0.8s forwards;
+      animation: fadeUp 0.8s ease 0.7s forwards;
       transition: background 0.25s ease, transform 0.25s ease, box-shadow 0.25s ease;
     }
     .go-btn:hover, .go-btn:active {
@@ -82,7 +84,7 @@
       to { opacity: 1; transform: translateY(0); }
     }
 
-    #touch-page { z-index: 10; cursor: pointer; }
+    #touch-page { z-index: 20; cursor: pointer; }
     .tap-text {
       font-size: 16px;
       letter-spacing: 0.18em;
@@ -116,15 +118,15 @@
   </style>
 </head>
 <body>
-  <!-- Opening Page -->
+  <!-- Page 1: Greeting -->
   <div id="open-page" class="screen">
     <div class="greet-main">Heyy Archanamadhuu</div>
     <div class="greet-sub">How are youu?</div>
     <button id="open-image-btn" class="go-btn" type="button">Open Image Page &rarr;</button>
   </div>
 
-  <!-- Image Touch Page -->
-  <div id="touch-page" class="screen">
+  <!-- Page 2: Touch Trigger (hidden until button is clicked) -->
+  <div id="touch-page" class="screen hidden">
     <div class="tap-text">Touch the screen</div>
     <div class="by-text">from Bibin Binoy</div>
   </div>
@@ -144,15 +146,14 @@
     const note = document.getElementById("note");
 
     let dots = [];
-    let onImagePage = false;
     let started = false;
     let pointer = { x: -9999, y: -9999, active: false };
 
-    openImageBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      openPage.classList.add("hide");
+    openImageBtn.addEventListener("click", () => {
+      openPage.classList.add("fade-out");
       setTimeout(() => {
-        onImagePage = true;
+        openPage.classList.add("hidden");
+        touchPage.classList.remove("hidden");
       }, 350);
     });
 
@@ -295,12 +296,14 @@
       pointer.active = true;
     }
 
-    touchPage.addEventListener("pointerdown", (e) => {
-      if (!onImagePage) return;
+    touchPage.addEventListener("click", (e) => {
       updatePointer(e);
       if (!started && dots.length) {
         started = true;
-        touchPage.classList.add("hide");
+        touchPage.classList.add("fade-out");
+        setTimeout(() => {
+          touchPage.classList.add("hidden");
+        }, 400);
         loop();
       }
     });
@@ -309,7 +312,7 @@
       if (started) updatePointer(e);
     });
     window.addEventListener("pointermove", (e) => {
-      if (started in) updatePointer(e);
+      if (started) updatePointer(e);
     });
     window.addEventListener("pointerup", () => { pointer.active = false; });
     window.addEventListener("pointercancel", () => { pointer.active = false; });

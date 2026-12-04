@@ -105,7 +105,7 @@
     #note {
       position: fixed;
       bottom: 24px;
-      color: rgba(238, 244, 246, 0.85);
+      color: rgba(238, 244, 246, 0.9);
       font-size: 13px;
       letter-spacing: 0.1em;
       opacity: 0;
@@ -113,7 +113,7 @@
       transition: opacity 1.4s ease, transform 1.4s ease;
       pointer-events: none;
       z-index: 5;
-      text-shadow: 0 0 12px rgba(79, 209, 197, 0.4);
+      text-shadow: 0 0 12px rgba(79, 209, 197, 0.45);
     }
     #note.show { opacity: 1; transform: translateY(0); }
   </style>
@@ -137,7 +137,7 @@
 
   <script>
     const IMAGE_SRC = "black.png";
-    const MAX_DOTS = 75000;
+    const MAX_DOTS = 65000;
 
     const canvas = document.getElementById("c");
     const gl = canvas.getContext("webgl", { alpha: false, antialias: false });
@@ -163,7 +163,7 @@
       attribute vec2 aStart;
       attribute vec3 aSphere;
       attribute vec2 aTarget;
-      attribute vec3 aColor;
+      attribute float aBright;
       attribute float aSeed;
       attribute float aSize;
 
@@ -182,9 +182,8 @@
 
       void main() {
         float gatherDelay = aSeed * 35.0;
-        float morphDelay = aSeed * 45.0;
+        float morphDelay = aSeed * 42.0;
 
-        // Perfect rigid-body sphere rotation around Y axis + gentle globe tilt on X
         float cy = cos(uRotY), sy = sin(uRotY);
         float cx = cos(uTiltX), sx = sin(uTiltX);
 
@@ -194,46 +193,47 @@
         float y2 = sp.y * cx - z1 * sx;
         float z2 = sp.y * sx + z1 * cx;
 
-        // Deep focal length keeps the sphere's circular silhouette completely round
         float fov = 980.0;
         float persp = fov / max(220.0, fov + z2);
         vec2 spherePos = vec2(uRes.x * 0.5 + x1 * persp, uRes.y * 0.5 + y2 * persp);
 
-        // 3D spherical lighting: front hemisphere bright, back hemisphere dimmer, edge rim glow
         float frontLight = clamp((-z2 / max(1.0, uSphereRadius)) * 0.5 + 0.5, 0.0, 1.0);
         float radialDist = length(vec2(x1, y2)) / max(1.0, uSphereRadius);
-        float rimGlow = pow(clamp(radialDist, 0.0, 1.0), 3.0) * 0.65;
+        float rimGlow = pow(clamp(radialDist, 0.0, 1.0), 3.0) * 0.55;
+
+        // Clean non-colorful light palette: soft ice-white with subtle cyan-pearl tint
+        vec3 dotTint = mix(vec3(0.76, 0.92, 0.95), vec3(0.98, 0.99, 1.0), aBright);
 
         vec2 pos;
         float sizeMult = 1.0;
-        float joinedFactor = 0.0;
 
         if (uTime < uRotateEnd + morphDelay) {
           float gProg = clamp((uTime - gatherDelay) / max(1.0, uGatherEnd - gatherDelay), 0.0, 1.0);
           float smoothG = gProg * gProg * (3.0 - 2.0 * gProg);
           pos = mix(aStart, spherePos, smoothG);
-          sizeMult = mix(0.85, clamp(persp * (0.72 + frontLight * 0.45), 0.55, 1.35), smoothG);
+          sizeMult = mix(0.85, clamp(persp * (0.75 + frontLight * 0.4), 0.55, 1.3), smoothG);
 
-          vec3 sphereTint = mix(vec3(0.42, 0.88, 0.96), vec3(1.0, 0.93, 0.84), frontLight);
-          float sphereLum = 0.35 + frontLight * 0.95 + rimGlow;
-          vColor = mix(aColor, sphereTint, 0.48) * sphereLum;
+          float sphereGlow = 0.42 + frontLight * 0.95 + rimGlow;
+          vColor = dotTint * sphereGlow;
+          vAlpha = uTime < gatherDelay ? 0.0 : (0.28 + frontLight * 0.72);
         } else {
-          float mProg = clamp((uTime - (uRotateEnd + morphDelay)) / 60.0, 0.0, 1.0);
+          float mProg = clamp((uTime - (uRotateEnd + morphDelay)) / 55.0, 0.0, 1.0);
           float smoothM = mProg * mProg * (3.0 - 2.0 * mProg);
-          joinedFactor = smoothM;
           pos = mix(spherePos, aTarget, smoothM);
 
           if (uPointerActive > 0.5) {
             vec2 diff = pos - uPointer;
             float dist = length(diff);
             if (dist < 65.0 && dist > 0.001) {
-              float force = (70.0 - dist) / 70.0;
-              pos += normalize(diff) * force * 16.0 * (1.0 - smoothM * 0.45);
+              float force = (65.0 - dist) / 65.0;
+              pos += normalize(diff) * force * 14.0 * (1.0 - smoothM * 0.5);
             }
           }
 
-          float sparkle = 1.0 + 0.06 * sin(uTime * 0.045 + aSeed * 62.83) * smoothM;
-          vColor = aColor * mix(1.12, sparkle, smoothM);
+          float sparkle = 0.92 + 0.12 * sin(uTime * 0.045 + aSeed * 62.83);
+          float imgShade = mix(0.18, 1.45, pow(aBright, 0.78));
+          vColor = dotTint * imgShade * sparkle;
+          vAlpha = uTime < gatherDelay ? 0.0 : clamp(0.2 + aBright * 0.8, 0.0, 0.98);
         }
 
         vec2 clip = vec2(
@@ -242,8 +242,7 @@
         );
 
         gl_Position = vec4(clip, 0.0, 1.0);
-        gl_PointSize = clamp(aSize * sizeMult * mix(1.15, 0.92, joinedFactor), 1.2, 6.8);
-        vAlpha = uTime < gatherDelay ? 0.0 : mix(0.24 + frontLight * 0.74 + rimGlow * 0.25, 0.98, joinedFactor);
+        gl_PointSize = clamp(aSize * sizeMult, 1.4, 5.5);
       }
     `;
 
@@ -256,8 +255,8 @@
         vec2 coord = gl_PointCoord - vec2(0.5);
         float d = length(coord) * 2.0;
         if (d > 1.0) discard;
-        float core = exp(-d * d * 4.1);
-        gl_FragColor = vec4(vColor * core * 1.2, vAlpha * core);
+        float core = exp(-d * d * 3.6);
+        gl_FragColor = vec4(vColor * core * 1.25, vAlpha * core);
       }
     `;
 
@@ -278,7 +277,7 @@
       aStart: gl.getAttribLocation(prog, "aStart"),
       aSphere: gl.getAttribLocation(prog, "aSphere"),
       aTarget: gl.getAttribLocation(prog, "aTarget"),
-      aColor: gl.getAttribLocation(prog, "aColor"),
+      aBright: gl.getAttribLocation(prog, "aBright"),
       aSeed: gl.getAttribLocation(prog, "aSeed"),
       aSize: gl.getAttribLocation(prog, "aSize"),
       uRes: gl.getUniformLocation(prog, "uRes"),
@@ -296,7 +295,7 @@
       start: gl.createBuffer(),
       sphere: gl.createBuffer(),
       target: gl.createBuffer(),
-      color: gl.createBuffer(),
+      bright: gl.createBuffer(),
       seed: gl.createBuffer(),
       size: gl.createBuffer()
     };
@@ -323,63 +322,59 @@
       canvas.height = Math.floor(h * dpr);
       gl.viewport(0, 0, canvas.width, canvas.height);
 
-      const scale = Math.min((w * 0.9) / img.width, (h * 0.8) / img.height);
+      const scale = Math.min((w * 0.9) / img.width, (h * 0.82) / img.height);
       const drawW = img.width * scale;
       const drawH = img.height * scale;
       const startX = (w - drawW) / 2;
       const startY = (h - drawH) / 2;
 
-      const sampleW = Math.min(250, Math.round(drawW / 2.5));
-      const sampleH = Math.min(320, Math.round(drawH / 2.5));
+      // Clean uniform grid so particles align evenly without streaks or seams
+      const gridCols = Math.min(220, Math.max(90, Math.round(drawW / 2.2)));
+      const stepPx = drawW / gridCols;
+      const gridRows = Math.max(60, Math.floor(drawH / stepPx));
 
       const temp = document.createElement("canvas");
-      temp.width = sampleW;
-      temp.height = sampleH;
+      temp.width = gridCols;
+      temp.height = gridRows;
       const tctx = temp.getContext("2d");
-      tctx.drawImage(img, 0, 0, sampleW, sampleH);
-      const px = tctx.getImageData(0, 0, sampleW, sampleH).data;
+      tctx.drawImage(img, 0, 0, gridCols, gridRows);
+      const px = tctx.getImageData(0, 0, gridCols, gridRows).data;
 
-      const candidates = [];
-      for (let y = 0; y < sampleH; y++) {
-        for (let x = 0; x < sampleW; x++) {
-          const idx = (y * sampleW + x) * 4;
+      const cells = [];
+      for (let y = 0; y < gridRows; y++) {
+        for (let x = 0; x < gridCols; x++) {
+          const idx = (y * gridCols + x) * 4;
           const r = px[idx];
           const g = px[idx + 1];
           const b = px[idx + 2];
-          const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-          if (lum > 14) {
-            candidates.push({
-              nx: (x + 0.5) / sampleW,
-              ny: (y + 0.5) / sampleH,
-              r: Math.min(1, (r * 1.12 + 8) / 255),
-              g: Math.min(1, (g * 1.12 + 8) / 255),
-              b: Math.min(1, (b * 1.12 + 8) / 255)
+          const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+          if (lum > 0.05) {
+            cells.push({
+              x: startX + (x + 0.5) * stepPx,
+              y: startY + (y + 0.5) * stepPx,
+              bright: Math.min(1, lum * 1.25)
             });
           }
         }
       }
 
-      const count = Math.min(MAX_DOTS, Math.max(10000, candidates.length * 3));
+      const count = Math.min(MAX_DOTS, cells.length);
       dotCount = count;
 
       const startArr = new Float32Array(count * 2);
       const sphereArr = new Float32Array(count * 3);
       const targetArr = new Float32Array(count * 2);
-      const colorArr = new Float32Array(count * 3);
+      const brightArr = new Float32Array(count);
       const seedArr = new Float32Array(count);
       const sizeArr = new Float32Array(count);
 
       const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-      const cellW = drawW / sampleW;
-      const cellH = drawH / sampleH;
 
       for (let i = 0; i < count; i++) {
-        const c = candidates[i % candidates.length];
-        const jitterX = (Math.random() - 0.5) * cellW * 0.75;
-        const jitterY = (Math.random() - 0.5) * cellH * 0.75;
+        const c = cells[i];
 
-        targetArr[i * 2] = (startX + c.nx * drawW + jitterX) * dpr;
-        targetArr[i * 2 + 1] = (startY + c.ny * drawH + jitterY) * dpr;
+        targetArr[i * 2] = c.x * dpr;
+        targetArr[i * 2 + 1] = c.y * dpr;
 
         const side = i % 4;
         let sx, sy;
@@ -399,7 +394,6 @@
         startArr[i * 2] = sx * dpr;
         startArr[i * 2 + 1] = sy * dpr;
 
-        // Every dot sits on a true uniform 3D Fibonacci sphere (radius = 1.0)
         const syUnit = 1 - (i / Math.max(1, count - 1)) * 2;
         const rAtY = Math.sqrt(Math.max(0, 1 - syUnit * syUnit));
         const theta = goldenAngle * i;
@@ -407,18 +401,15 @@
         sphereArr[i * 3 + 1] = syUnit;
         sphereArr[i * 3 + 2] = Math.sin(theta) * rAtY;
 
-        colorArr[i * 3] = c.r;
-        colorArr[i * 3 + 1] = c.g;
-        colorArr[i * 3 + 2] = c.b;
-
+        brightArr[i] = c.bright;
         seedArr[i] = Math.random();
-        sizeArr[i] = (1.55 + Math.random() * 1.55) * dpr;
+        sizeArr[i] = (1.6 + c.bright * 1.4) * dpr;
       }
 
       uploadAttr(bufs.start, locs.aStart, 2, startArr);
       uploadAttr(bufs.sphere, locs.aSphere, 3, sphereArr);
       uploadAttr(bufs.target, locs.aTarget, 2, targetArr);
-      uploadAttr(bufs.color, locs.aColor, 3, colorArr);
+      uploadAttr(bufs.bright, locs.aBright, 1, brightArr);
       uploadAttr(bufs.seed, locs.aSeed, 1, seedArr);
       uploadAttr(bufs.size, locs.aSize, 1, sizeArr);
 
@@ -430,7 +421,7 @@
 
     let t = 0;
     const GATHER_END = 85;
-    const ROTATE_END = 250; // Smooth ~2.7s globe spin before morphing into portrait
+    const ROTATE_END = 250;
 
     function render() {
       t++;
@@ -438,10 +429,9 @@
       gl.clear(gl.COLOR_BUFFER_BIT);
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      // Larger, bold sphere radius (38% of smaller screen dimension)
       const sphereRadius = Math.min(canvas.width, canvas.height) * 0.38;
       const rotY = t * 0.028;
-      const tiltX = 0.34; // Clean ~19.5° axial tilt like a rotating globe
+      const tiltX = 0.34;
 
       gl.uniform2f(locs.uRes, canvas.width, canvas.height);
       gl.uniform1f(locs.uTime, t);
@@ -455,7 +445,7 @@
 
       gl.drawArrays(gl.POINTS, 0, dotCount);
 
-      if (t > ROTATE_END + 100) {
+      if (t > ROTATE_END + 95) {
         note.classList.add("show");
       }
 

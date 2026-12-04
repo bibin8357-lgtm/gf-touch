@@ -112,6 +112,7 @@
       transform: translateY(8px);
       transition: opacity 1.4s ease, transform 1.4s ease;
       pointer-events: none;
+      z-index: 5;
       text-shadow: 0 0 12px rgba(79, 209, 197, 0.4);
     }
     #note.show { opacity: 1; transform: translateY(0); }
@@ -136,17 +137,19 @@
 
   <script>
     const IMAGE_SRC = "black.png";
-    const CHARS = " .:-=+*#%?70@";
+    // High-density light-dot count for smooth GPU rendering across mobile & desktop
+    const MAX_DOTS = 65000;
 
     const canvas = document.getElementById("c");
-    const ctx = canvas.getContext("2d");
+    const gl = canvas.getContext("webgl", { alpha: false, antialias: false });
     const openPage = document.getElementById("open-page");
     const openImageBtn = document.getElementById("open-image-btn");
     const touchPage = document.getElementById("touch-page");
     const note = document.getElementById("note");
 
-    let particles = [];
     let started = false;
+    let ready = false;
+    let dotCount = 0;
     let pointer = { x: -9999, y: -9999, active: false };
 
     openImageBtn.addEventListener("click", () => {
@@ -157,33 +160,165 @@
       }, 350);
     });
 
+    const vsSource = `
+      attribute vec2 aStart;
+      attribute vec3 aSphere;
+      attribute vec2 aTarget;
+      attribute vec3 aColor;
+      attribute float aSeed;
+      attribute float aSize;
+
+      uniform vec2 uRes;
+      uniform float uTime;
+      uniform float uGatherEnd;
+      uniform float uRotateEnd;
+      uniform float uRotY;
+      uniform float uRotX;
+      uniform float uSphereRadius;
+      uniform vec2 uPointer;
+      uniform float uPointerActive;
+
+      varying vec3 vColor;
+      varying float vAlpha;
+
+      void main() {
+        float gatherDelay = aSeed * 45.0;
+        float morphDelay = aSeed * 55.0;
+
+        // Rotate 3D sphere
+        float cy = cos(uRotY), sy = sin(uRotY);
+        float cx = cos(uRotX), sx = sin(uRotX);
+
+        vec3 sp = aSphere * uSphereRadius;
+        float x1 = sp.x * cy - sp.z * sy;
+        float z1 = sp.x * sy + sp.z * cy;
+        float y1 = sp.y * cx - z1 * sx;
+        float z2 = sp.y * sx + z1 * cx;
+
+        float fov = 620.0;
+        float persp = fov / max(120.0, fov + z2);
+        vec2 spherePos = vec2(uRes.x * 0.5 + x1 * persp, uRes.y * 0.5 + y1 * persp);
+
+        vec2 pos;
+        float sizeMult = 1.0;
+        float glow = 1.0;
+
+        if (uTime < uRotateEnd + morphDelay) {
+          float gProg = clamp((uTime - gatherDelay) / max(1.0, uGatherEnd - gatherDelay), 0.0, 1.0);
+          float smoothG = gProg * gProg * (3.0 - 2.0 * gProg);
+          pos = mix(aStart, spherePos, smoothG);
+          sizeMult = mix(0.85, clamp(persp, 0.55, 1.45), smoothG);
+          glow = 1.15 + (z2 / max(1.0, uSphereRadius)) * 0.35;
+        } else {
+          float mProg = clamp((uTime - (uRotateEnd + morphDelay)) / 65.0, 0.0, 1.0);
+          float smoothM = mProg * mProg * (3.0 - 2.0 * mProg);
+          pos = mix(spherePos, aTarget, smoothM);
+
+          // Touch / pointer gentle push in screen pixels
+          if (uPointerActive > 0.5) {
+            vec2 diff = pos - uPointer;
+            float dist = length(diff);
+            if (dist < 70.0 && dist > 0.001) {
+              float force = (70.0 - dist) / 70.0;
+              pos += normalize(diff) * force * 18.0;
+            }
+          }
+
+          float twinkle = 0.88 + 0.18 * sin(uTime * 0.05 + aSeed * 62.83);
+          glow = twinkle;
+        }
+
+        // Convert pixel coords to WebGL clip space (-1..1)
+        vec2 clip = vec2(
+          (pos.x / uRes.x) * 2.0 - 1.0,
+          1.0 - (pos.y / uRes.y) * 2.0
+        );
+
+        gl_Position = vec4(clip, 0.0, 1.0);
+        gl_PointSize = clamp(aSize * sizeMult, 1.2, 7.5);
+        vColor = aColor * glow;
+        vAlpha = uTime < gatherDelay ? 0.0 : 0.92;
+      }
+    `;
+
+    const fsSource = `
+      precision mediump float;
+      varying vec3 vColor;
+      varying float vAlpha;
+
+      void main() {
+        vec2 coord = gl_PointCoord - vec2(0.5);
+        float d = length(coord) * 2.0;
+        if (d > 1.0) discard;
+        // Soft luminous light-dot falloff
+        float core = exp(-d * d * 3.2);
+        gl_FragColor = vec4(vColor * core * 1.35, vAlpha * core);
+      }
+    `;
+
+    function compileShader(type, src) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      return sh;
+    }
+
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, vsSource));
+    gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, fsSource));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    const locs = {
+      aStart: gl.getAttribLocation(prog, "aStart"),
+      aSphere: gl.getAttribLocation(prog, "aSphere"),
+      aTarget: gl.getAttribLocation(prog, "aTarget"),
+      aColor: gl.getAttribLocation(prog, "aColor"),
+      aSeed: gl.getAttribLocation(prog, "aSeed"),
+      aSize: gl.getAttribLocation(prog, "aSize"),
+      uRes: gl.getUniformLocation(prog, "uRes"),
+      uTime: gl.getUniformLocation(prog, "uTime"),
+      uGatherEnd: gl.getUniformLocation(prog, "uGatherEnd"),
+      uRotateEnd: gl.getUniformLocation(prog, "uRotateEnd"),
+      uRotY: gl.getUniformLocation(prog, "uRotY"),
+      uRotX: gl.getUniformLocation(prog, "uRotX"),
+      uSphereRadius: gl.getUniformLocation(prog, "uSphereRadius"),
+      uPointer: gl.getUniformLocation(prog, "uPointer"),
+      uPointerActive: gl.getUniformLocation(prog, "uPointerActive")
+    };
+
+    const bufs = {
+      start: gl.createBuffer(),
+      sphere: gl.createBuffer(),
+      target: gl.createBuffer(),
+      color: gl.createBuffer(),
+      seed: gl.createBuffer(),
+      size: gl.createBuffer()
+    };
+
+    function clampByte(n) { return Math.max(0, Math.min(255, Math.round(n))); }
+
+    function uploadAttr(buf, loc, size, arr) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+    }
+
     const img = new Image();
     img.src = IMAGE_SRC;
-    img.onload = prep;
+    img.onload = buildParticles;
     img.onerror = () => {
       touchPage.querySelector(".tap-text").textContent = "Image not found — check filename";
     };
 
-    function clamp(n) { return Math.max(0, Math.min(255, Math.round(n))); }
-
-    // Evenly distributed 3D sphere points
-    function fibonacciSpherePoint(index, total, radius) {
-      const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-      const y = 1 - (index / Math.max(1, total - 1)) * 2;
-      const rAtY = Math.sqrt(Math.max(0, 1 - y * y));
-      const theta = goldenAngle * index;
-      return {
-        sx: Math.cos(theta) * rAtY * radius,
-        sy: y * radius,
-        sz: Math.sin(theta) * rAtY * radius
-      };
-    }
-
-    function prep() {
+    function buildParticles() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = window.innerWidth;
       const h = window.innerHeight;
-      canvas.width = w;
-      canvas.height = h;
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      gl.viewport(0, 0, canvas.width, canvas.height);
 
       const scale = Math.min((w * 0.9) / img.width, (h * 0.8) / img.height);
       const drawW = img.width * scale;
@@ -191,166 +326,137 @@
       const startX = (w - drawW) / 2;
       const startY = (h - drawH) / 2;
 
-      const cols = w < 600 ? 76 : 108;
-      const stepX = drawW / cols;
-      const stepY = stepX * 1.65;
-      const rows = Math.floor(drawH / stepY);
+      const sampleW = Math.min(220, Math.round(drawW / 3));
+      const sampleH = Math.min(280, Math.round(drawH / 3));
 
       const temp = document.createElement("canvas");
-      temp.width = cols;
-      temp.height = rows;
+      temp.width = sampleW;
+      temp.height = sampleH;
       const tctx = temp.getContext("2d");
-      tctx.drawImage(img, 0, 0, cols, rows);
-      const px = tctx.getImageData(0, 0, cols, rows).data;
+      tctx.drawImage(img, 0, 0, sampleW, sampleH);
+      const px = tctx.getImageData(0, 0, sampleW, sampleH).data;
 
-      const raw = [];
-      for (let y = 0; y < rows; y++) {
-        for (let x = 0; x < cols; x++) {
-          const i = (y * cols + x) * 4;
-          const r = clamp((px[i] - 128) * 1.25 + 128);
-          const g = clamp((px[i + 1] - 128) * 1.25 + 128);
-          const b = clamp((px[i + 2] - 128) * 1.25 + 128);
+      // Collect weighted bright/subject pixels
+      const candidates = [];
+      for (let y = 0; y < sampleH; y++) {
+        for (let x = 0; x < sampleW; x++) {
+          const idx = (y * sampleW + x) * 4;
+          const r = clampByte((px[idx] - 128) * 1.25 + 128);
+          const g = clampByte((px[idx + 1] - 128) * 1.25 + 128);
+          const b = clampByte((px[idx + 2] - 128) * 1.25 + 128);
           const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-          const ch = CHARS[Math.min(CHARS.length - 1, Math.floor((lum / 255) * CHARS.length))];
-          if (ch === " ") continue;
-
-          raw.push({
-            ch,
-            r: clamp(r * 1.3 + 15),
-            g: clamp(g * 1.3 + 15),
-            b: clamp(b * 1.3 + 15),
-            tx: startX + x * stepX,
-            ty: startY + y * stepY,
-            baseSize: Math.max(5, Math.round(stepY * 0.92)),
-            shimmerPhase: Math.random() * Math.PI * 2
-          });
+          if (lum > 18) {
+            candidates.push({
+              nx: (x + 0.5) / sampleW,
+              ny: (y + 0.5) / sampleH,
+              r: Math.min(1, (r * 1.3 + 20) / 255),
+              g: Math.min(1, (g * 1.3 + 20) / 255),
+              b: Math.min(1, (b * 1.3 + 20) / 255),
+              weight: lum / 255
+            });
+          }
         }
       }
 
-      const sphereRadius = Math.min(w, h) * 0.26;
-      const total = raw.length;
+      const count = Math.min(MAX_DOTS, Math.max(8000, candidates.length * 3));
+      dotCount = count;
 
-      particles = raw.map((item, idx) => {
-        const sp = fibonacciSpherePoint(idx, total, sphereRadius);
+      const startArr = new Float32Array(count * 2);
+      const sphereArr = new Float32Array(count * 3);
+      const targetArr = new Float32Array(count * 2);
+      const colorArr = new Float32Array(count * 3);
+      const seedArr = new Float32Array(count);
+      const sizeArr = new Float32Array(count);
 
-        // Start scattered from different areas around the screen edges/corners
-        const edgeSide = Math.floor(Math.random() * 4);
-        let initX, initY;
-        if (edgeSide === 0) {
-          initX = Math.random() * w;
-          initY = -30 - Math.random() * 140;
-        } else if (edgeSide === 1) {
-          initX = w + 30 + Math.random() * 140;
-          initY = Math.random() * h;
-        } else if (edgeSide === 2) {
-          initX = Math.random() * w;
-          initY = h + 30 + Math.random() * 140;
+      const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+
+      for (let i = 0; i < count; i++) {
+        const c = candidates[i % candidates.length];
+        const jitterX = (Math.random() - 0.5) * (drawW / sampleW) * 1.1;
+        const jitterY = (Math.random() - 0.5) * (drawH / sampleH) * 1.1;
+
+        targetArr[i * 2] = (startX + c.nx * drawW + jitterX) * dpr;
+        targetArr[i * 2 + 1] = (startY + c.ny * drawH + jitterY) * dpr;
+
+        // Scatter light dots from different directions around the screen
+        const side = i % 4;
+        let sx, sy;
+        if (side === 0) {
+          sx = Math.random() * w;
+          sy = -20 - Math.random() * 140;
+        } else if (side === 1) {
+          sx = w + 20 + Math.random() * 140;
+          sy = Math.random() * h;
+        } else if (side === 2) {
+          sx = Math.random() * w;
+          sy = h + 20 + Math.random() * 140;
         } else {
-          initX = -30 - Math.random() * 140;
-          initY = Math.random() * h;
+          sx = -20 - Math.random() * 140;
+          sy = Math.random() * h;
         }
+        startArr[i * 2] = sx * dpr;
+        startArr[i * 2 + 1] = sy * dpr;
 
-        return {
-          ...item,
-          sx: sp.sx,
-          sy: sp.sy,
-          sz: sp.sz,
-          x: initX,
-          y: initY,
-          vx: 0,
-          vy: 0,
-          gatherDelay: Math.random() * 45,
-          morphDelay: (idx / total) * 50 + Math.random() * 25
-        };
-      });
+        // Unit 3D Fibonacci sphere coordinates
+        const syUnit = 1 - (i / Math.max(1, count - 1)) * 2;
+        const rAtY = Math.sqrt(Math.max(0, 1 - syUnit * syUnit));
+        const theta = goldenAngle * i;
+        sphereArr[i * 3] = Math.cos(theta) * rAtY;
+        sphereArr[i * 3 + 1] = syUnit;
+        sphereArr[i * 3 + 2] = Math.sin(theta) * rAtY;
+
+        colorArr[i * 3] = c.r;
+        colorArr[i * 3 + 1] = c.g;
+        colorArr[i * 3 + 2] = c.b;
+
+        seedArr[i] = Math.random();
+        sizeArr[i] = (1.6 + Math.random() * 2.1) * dpr;
+      }
+
+      uploadAttr(bufs.start, locs.aStart, 2, startArr);
+      uploadAttr(bufs.sphere, locs.aSphere, 3, sphereArr);
+      uploadAttr(bufs.target, locs.aTarget, 2, targetArr);
+      uploadAttr(bufs.color, locs.aColor, 3, colorArr);
+      uploadAttr(bufs.seed, locs.aSeed, 1, seedArr);
+      uploadAttr(bufs.size, locs.aSize, 1, sizeArr);
+
+      ready = true;
     }
 
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+
     let t = 0;
-    const GATHER_FRAMES = 85;      // Phase 1: Particles fly in from around screen to form sphere
-    const ROTATE_FRAMES = 140;     // Phase 2: Sphere rotates visibly (~2.3s at 60fps)
-    const MORPH_START = GATHER_FRAMES + ROTATE_FRAMES;
+    const GATHER_END = 85;
+    const ROTATE_END = 225; // Spins as a sphere before morphing into portrait
 
-    function loop() {
+    function render() {
       t++;
-      ctx.fillStyle = "rgba(5, 6, 8, 0.26)";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0.02, 0.024, 0.031, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
 
-      const cx = canvas.width / 2;
-      const cy = canvas.height / 2;
-      const fov = 520;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const sphereRadius = Math.min(canvas.width, canvas.height) * 0.25;
+      const rotY = t * 0.032;
+      const rotX = Math.sin(t * 0.014) * 0.35;
 
-      // Sphere rotation angles (gentle during gather, full smooth spin during rotation phase)
-      const spinSpeed = t < GATHER_FRAMES ? 0.015 : (t < MORPH_START ? 0.042 : 0.018);
-      const rotY = t * spinSpeed;
-      const rotX = Math.sin(t * 0.014) * 0.4;
-      const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
-      const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+      gl.uniform2f(locs.uRes, canvas.width, canvas.height);
+      gl.uniform1f(locs.uTime, t);
+      gl.uniform1f(locs.uGatherEnd, GATHER_END);
+      gl.uniform1f(locs.uRotateEnd, ROTATE_END);
+      gl.uniform1f(locs.uRotY, rotY);
+      gl.uniform1f(locs.uRotX, rotX);
+      gl.uniform1f(locs.uSphereRadius, sphereRadius);
+      gl.uniform2f(locs.uPointer, pointer.x * dpr, pointer.y * dpr);
+      gl.uniform1f(locs.uPointerActive, pointer.active ? 1.0 : 0.0);
 
-      let settledCount = 0;
+      gl.drawArrays(gl.POINTS, 0, dotCount);
 
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
-
-        // Compute current 3D position on the rotating sphere
-        let x1 = p.sx * cosY - p.sz * sinY;
-        let z1 = p.sx * sinY + p.sz * cosY;
-        let y1 = p.sy * cosX - z1 * sinX;
-        let z2 = p.sy * sinX + z1 * cosX;
-
-        const persp = fov / (fov + z2);
-        const sphereScreenX = cx + x1 * persp;
-        const sphereScreenY = cy + y1 * persp;
-
-        const morphAt = MORPH_START + p.morphDelay;
-
-        if (t < morphAt) {
-          if (t > p.gatherDelay) {
-            // Fly in from scattered screen locations into the rotating sphere
-            const ease = t < GATHER_FRAMES ? 0.075 : 0.18;
-            p.x += (sphereScreenX - p.x) * ease;
-            p.y += (sphereScreenY - p.y) * ease;
-          }
-        } else {
-          // Morph smoothly from the rotating sphere into the final portrait
-          const dx = p.tx - p.x;
-          const dy = p.ty - p.y;
-          p.vx = (p.vx + dx * 0.024) * 0.86;
-          p.vy = (p.vy + dy * 0.024) * 0.86;
-
-          if (pointer.active) {
-            const pdx = p.x - pointer.x;
-            const pdy = p.y - pointer.y;
-            const dist = Math.hypot(pdx, pdy);
-            if (dist < 65 && dist > 0) {
-              const force = (65 - dist) / 65;
-              p.vx += (pdx / dist) * force * 2.0;
-              p.vy += (pdy / dist) * force * 2.0;
-            }
-          }
-
-          p.x += p.vx;
-          p.y += p.vy;
-
-          if (Math.hypot(dx, dy) < 2.5 && Math.hypot(p.vx, p.vy) < 0.4) {
-            settledCount++;
-          }
-        }
-
-        const isSphereMode = t < morphAt;
-        const depthScale = isSphereMode ? Math.max(0.55, Math.min(1.35, persp)) : 1;
-        const fontSize = Math.max(4, Math.round(p.baseSize * depthScale));
-        const glowBoost = isSphereMode ? 28 + (z2 / 240) * 45 : Math.sin(t * 0.05 + p.shimmerPhase) * 16;
-
-        ctx.font = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-        ctx.fillStyle = `rgb(${clamp(p.r + glowBoost)}, ${clamp(p.g + glowBoost)}, ${clamp(p.b + glowBoost)})`;
-        ctx.fillText(p.ch, p.x, p.y);
-      }
-
-      if (settledCount > particles.length * 0.85) {
+      if (t > ROTATE_END + 110) {
         note.classList.add("show");
       }
 
-      requestAnimationFrame(loop);
+      requestAnimationFrame(render);
     }
 
     function updatePointer(e) {
@@ -361,13 +467,13 @@
 
     touchPage.addEventListener("click", (e) => {
       updatePointer(e);
-      if (!started && particles.length) {
+      if (!started && ready) {
         started = true;
         touchPage.classList.add("fade-out");
         setTimeout(() => {
           touchPage.classList.add("hidden");
         }, 400);
-        loop();
+        render();
       }
     });
 
@@ -381,7 +487,7 @@
     window.addEventListener("pointercancel", () => { pointer.active = false; });
 
     window.addEventListener("resize", () => {
-      if (img.complete && img.naturalWidth) prep();
+      if (img.complete && img.naturalWidth) buildParticles();
     });
   </script>
 </body>

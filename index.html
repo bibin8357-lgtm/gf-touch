@@ -166,7 +166,7 @@
 
     function clamp(n) { return Math.max(0, Math.min(255, Math.round(n))); }
 
-    // Fibonacci sphere points so particles form an even 3D globe
+    // Evenly distributed 3D sphere points
     function fibonacciSpherePoint(index, total, radius) {
       const goldenAngle = Math.PI * (3 - Math.sqrt(5));
       const y = 1 - (index / Math.max(1, total - 1)) * 2;
@@ -232,35 +232,57 @@
 
       particles = raw.map((item, idx) => {
         const sp = fibonacciSpherePoint(idx, total, sphereRadius);
+
+        // Start scattered from different areas around the screen edges/corners
+        const edgeSide = Math.floor(Math.random() * 4);
+        let initX, initY;
+        if (edgeSide === 0) {
+          initX = Math.random() * w;
+          initY = -30 - Math.random() * 140;
+        } else if (edgeSide === 1) {
+          initX = w + 30 + Math.random() * 140;
+          initY = Math.random() * h;
+        } else if (edgeSide === 2) {
+          initX = Math.random() * w;
+          initY = h + 30 + Math.random() * 140;
+        } else {
+          initX = -30 - Math.random() * 140;
+          initY = Math.random() * h;
+        }
+
         return {
           ...item,
           sx: sp.sx,
           sy: sp.sy,
           sz: sp.sz,
-          x: w / 2 + sp.sx,
-          y: h / 2 + sp.sy,
+          x: initX,
+          y: initY,
           vx: 0,
           vy: 0,
-          morphDelay: (idx / total) * 55 + Math.random() * 25
+          gatherDelay: Math.random() * 45,
+          morphDelay: (idx / total) * 50 + Math.random() * 25
         };
       });
     }
 
     let t = 0;
-    const SPHERE_SPIN_FRAMES = 140; // ~2.3s rotating sphere before morphing
+    const GATHER_FRAMES = 85;      // Phase 1: Particles fly in from around screen to form sphere
+    const ROTATE_FRAMES = 140;     // Phase 2: Sphere rotates visibly (~2.3s at 60fps)
+    const MORPH_START = GATHER_FRAMES + ROTATE_FRAMES;
 
     function loop() {
       t++;
-      ctx.fillStyle = "rgba(5, 6, 8, 0.28)";
+      ctx.fillStyle = "rgba(5, 6, 8, 0.26)";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       const cx = canvas.width / 2;
       const cy = canvas.height / 2;
       const fov = 520;
 
-      // Spin angles for the 3D sphere
-      const rotY = t * 0.032;
-      const rotX = Math.sin(t * 0.012) * 0.35;
+      // Sphere rotation angles (gentle during gather, full smooth spin during rotation phase)
+      const spinSpeed = t < GATHER_FRAMES ? 0.015 : (t < MORPH_START ? 0.042 : 0.018);
+      const rotY = t * spinSpeed;
+      const rotX = Math.sin(t * 0.014) * 0.4;
       const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
       const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
 
@@ -269,7 +291,7 @@
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
 
-        // Rotate 3D sphere coordinate
+        // Compute current 3D position on the rotating sphere
         let x1 = p.sx * cosY - p.sz * sinY;
         let z1 = p.sx * sinY + p.sz * cosY;
         let y1 = p.sy * cosX - z1 * sinX;
@@ -279,16 +301,21 @@
         const sphereScreenX = cx + x1 * persp;
         const sphereScreenY = cy + y1 * persp;
 
-        if (t < SPHERE_SPIN_FRAMES + p.morphDelay) {
-          // Phase 1: Form & rotate as a 3D sphere
-          p.x += (sphereScreenX - p.x) * 0.14;
-          p.y += (sphereScreenY - p.y) * 0.14;
+        const morphAt = MORPH_START + p.morphDelay;
+
+        if (t < morphAt) {
+          if (t > p.gatherDelay) {
+            // Fly in from scattered screen locations into the rotating sphere
+            const ease = t < GATHER_FRAMES ? 0.075 : 0.18;
+            p.x += (sphereScreenX - p.x) * ease;
+            p.y += (sphereScreenY - p.y) * ease;
+          }
         } else {
-          // Phase 2: Morph smoothly from sphere into portrait coordinates
+          // Morph smoothly from the rotating sphere into the final portrait
           const dx = p.tx - p.x;
           const dy = p.ty - p.y;
-          p.vx = (p.vx + dx * 0.022) * 0.86;
-          p.vy = (p.vy + dy * 0.022) * 0.86;
+          p.vx = (p.vx + dx * 0.024) * 0.86;
+          p.vy = (p.vy + dy * 0.024) * 0.86;
 
           if (pointer.active) {
             const pdx = p.x - pointer.x;
@@ -309,13 +336,13 @@
           }
         }
 
-        const isSpherePhase = t < SPHERE_SPIN_FRAMES + p.morphDelay;
-        const depthScale = isSpherePhase ? Math.max(0.55, Math.min(1.35, persp)) : 1;
+        const isSphereMode = t < morphAt;
+        const depthScale = isSphereMode ? Math.max(0.55, Math.min(1.35, persp)) : 1;
         const fontSize = Math.max(4, Math.round(p.baseSize * depthScale));
-        const boost = !isSpherePhase ? Math.sin(t * 0.05 + p.shimmerPhase) * 16 : (z2 / 260) * 35;
+        const glowBoost = isSphereMode ? 28 + (z2 / 240) * 45 : Math.sin(t * 0.05 + p.shimmerPhase) * 16;
 
         ctx.font = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-        ctx.fillStyle = `rgb(${clamp(p.r + boost)}, ${clamp(p.g + boost)}, ${clamp(p.b + boost)})`;
+        ctx.fillStyle = `rgb(${clamp(p.r + glowBoost)}, ${clamp(p.g + glowBoost)}, ${clamp(p.b + glowBoost)})`;
         ctx.fillText(p.ch, p.x, p.y);
       }
 

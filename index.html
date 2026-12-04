@@ -115,7 +115,7 @@
 
   <script>
     const IMAGE_SRC = "black.png";
-    const MAX_DOTS = 85000;
+    const MAX_DOTS = 80000;
 
     const canvas = document.getElementById("c");
     const gl = canvas.getContext("webgl", { alpha: false, antialias: false });
@@ -160,7 +160,7 @@
 
       void main() {
         float gatherDelay = aSeed * 35.0;
-        float morphDelay = aSeed * 44.0;
+        float morphDelay = aSeed * 42.0;
 
         float cy = cos(uRotY), sy = sin(uRotY);
         float cx = cos(uTiltX), sx = sin(uTiltX);
@@ -180,9 +180,9 @@
         float rimGlow = pow(clamp(radialDist, 0.0, 1.0), 3.0) * 0.55;
 
         // Warm golden-amber shadow to luminous ivory-white highlight palette
-        vec3 warmShadow = vec3(0.75, 0.54, 0.32);
-        vec3 warmMid = vec3(1.0, 0.84, 0.62);
-        vec3 brightCore = vec3(1.0, 0.98, 0.92);
+        vec3 warmShadow = vec3(0.76, 0.55, 0.33);
+        vec3 warmMid = vec3(1.0, 0.85, 0.64);
+        vec3 brightCore = vec3(1.0, 0.98, 0.93);
         vec3 dotColor = aBright < 0.5
           ? mix(warmShadow, warmMid, aBright / 0.5)
           : mix(warmMid, brightCore, (aBright - 0.5) / 0.5);
@@ -200,36 +200,33 @@
           vColor = dotColor * sphereGlow;
           vAlpha = uTime < gatherDelay ? 0.0 : (0.28 + frontLight * 0.72);
         } else {
-          float mProg = clamp((uTime - (uRotateEnd + morphDelay)) / 58.0, 0.0, 1.0);
+          float mProg = clamp((uTime - (uRotateEnd + morphDelay)) / 56.0, 0.0, 1.0);
           float smoothM = mProg * mProg * (3.0 - 2.0 * mProg);
           pos = mix(spherePos, aTarget, smoothM);
 
-          // Gentle floating drift for outer stardust particles once settled
+          // Gentle floating drift only for outer stardust specks
           if (aDust > 0.5) {
             float floatAngle = uTime * 0.025 + aSeed * 62.83;
-            pos += vec2(cos(floatAngle), sin(floatAngle * 1.3)) * (3.5 * smoothM);
+            pos += vec2(cos(floatAngle), sin(floatAngle * 1.3)) * (3.0 * smoothM);
           }
 
           if (uPointerActive > 0.5) {
             vec2 diff = pos - uPointer;
             float dist = length(diff);
-            if (dist < 72.0 && dist > 0.001) {
-              float force = (72.0 - dist) / 72.0;
-              pos += normalize(diff) * force * 18.0 * (1.0 - smoothM * 0.35);
+            if (dist < 68.0 && dist > 0.001) {
+              float force = (68.0 - dist) / 68.0;
+              pos += normalize(diff) * force * 16.0 * (1.0 - smoothM * 0.45);
             }
           }
 
-          // Sparkling starlight pulse across highlights and stardust
-          float starPulse = pow(max(0.0, sin(uTime * 0.065 + aSeed * 94.24)), 4.0);
-          float twinkle = 0.88 + 0.55 * starPulse;
-          float shade = mix(0.45, 1.95, pow(aBright, 0.65));
-
+          float twinkle = 0.9 + 0.25 * sin(uTime * 0.05 + aSeed * 62.83);
+          float shade = mix(0.42, 1.85, pow(aBright, 0.68));
           vColor = dotColor * shade * twinkle;
           vAlpha = uTime < gatherDelay
             ? 0.0
             : (aDust > 0.5
-                ? clamp(0.45 + 0.5 * starPulse, 0.0, 0.98)
-                : clamp(0.32 + aBright * 0.68, 0.0, 0.98));
+                ? clamp(0.45 + 0.35 * sin(uTime * 0.07 + aSeed * 80.0), 0.0, 0.95)
+                : clamp(0.32 + aBright * 0.68, 0.0, 0.99));
         }
 
         vec2 clip = vec2(
@@ -238,7 +235,7 @@
         );
 
         gl_Position = vec4(clip, 0.0, 1.0);
-        gl_PointSize = clamp(aSize * sizeMult, 1.3, 6.8);
+        gl_PointSize = clamp(aSize * sizeMult, 1.4, 5.6);
       }
     `;
 
@@ -251,11 +248,9 @@
         vec2 coord = gl_PointCoord - vec2(0.5);
         float d = length(coord) * 2.0;
         if (d > 1.0) discard;
-        // Bright pinpoint center + soft outer light halo
-        float halo = exp(-d * d * 2.6);
-        float pinpoint = exp(-d * d * 12.0) * 0.85;
-        float intensity = halo + pinpoint;
-        gl_FragColor = vec4(vColor * intensity * 1.15, clamp(vAlpha * halo, 0.0, 1.0));
+        // Crisp dot core with soft warm glow
+        float core = exp(-d * d * 3.8);
+        gl_FragColor = vec4(vColor * core * 1.2, vAlpha * core);
       }
     `;
 
@@ -323,80 +318,63 @@
       canvas.height = Math.floor(h * dpr);
       gl.viewport(0, 0, canvas.width, canvas.height);
 
-      const scale = Math.min((w * 0.92) / img.width, (h * 0.84) / img.height);
-      const drawW = img.width * scale;
-      const drawH = img.height * scale;
-      const startX = (w - drawW) / 2;
-      const startY = (h - drawH) / 2;
-
-      const gridCols = Math.min(190, Math.max(95, Math.round(drawW / 2.6)));
-      const stepPx = drawW / gridCols;
-      const gridRows = Math.max(65, Math.floor(drawH / stepPx));
-
-      const temp = document.createElement("canvas");
-      temp.width = gridCols;
-      temp.height = gridRows;
-      const tctx = temp.getContext("2d");
-      tctx.drawImage(img, 0, 0, gridCols, gridRows);
-      const px = tctx.getImageData(0, 0, gridCols, gridRows).data;
-
-      // Build luminance map first so we can detect bright highlights & hair/body contours
-      const lumMap = new Float32Array(gridCols * gridRows);
-      for (let i = 0; i < gridCols * gridRows; i++) {
-        const idx = i * 4;
-        lumMap[i] = (0.2126 * px[idx] + 0.7152 * px[idx + 1] + 0.0722 * px[idx + 2]) / 255;
+      // Fit portrait cleanly inside a balanced frame while preserving aspect ratio
+      const imgAspect = img.width / img.height;
+      let drawW = w * 0.9;
+      let drawH = drawW / imgAspect;
+      if (drawH > h * 0.82) {
+        drawH = h * 0.82;
+        drawW = drawH * imgAspect;
       }
 
+      // Equal square grid step size (cellSize) so rows and columns form exact squares
+      const targetCols = Math.min(220, Math.max(110, Math.round(drawW / 2.2)));
+      const cellSize = drawW / targetCols;
+      const cols = Math.max(1, Math.round(drawW / cellSize));
+      const rows = Math.max(1, Math.round(drawH / cellSize));
+      const actualW = cols * cellSize;
+      const actualH = rows * cellSize;
+      const startX = (w - actualW) / 2;
+      const startY = (h - actualH) / 2;
+
+      const temp = document.createElement("canvas");
+      temp.width = cols;
+      temp.height = rows;
+      const tctx = temp.getContext("2d");
+      tctx.drawImage(img, 0, 0, cols, rows);
+      const px = tctx.getImageData(0, 0, cols, rows).data;
+
       const points = [];
-      for (let y = 1; y < gridRows - 1; y++) {
-        for (let x = 1; x < gridCols - 1; x++) {
-          const i = y * gridCols + x;
-          const lum = lumMap[i];
-
-          // Edge contrast helps outline hair, shoulders, and facial contours in glowing dots
-          const gx = lumMap[i + 1] - lumMap[i - 1];
-          const gy = lumMap[i + gridCols] - lumMap[i - gridCols];
-          const edge = Math.min(1, Math.hypot(gx, gy) * 2.4);
-          const effectiveBright = Math.min(1, Math.max(lum, edge * 0.85));
-
-          if (effectiveBright < 0.055) continue;
-
-          // Bright areas get multiple overlapping particles so highlights glow richly
-          const clusterCount = effectiveBright > 0.62 ? 5
-                             : effectiveBright > 0.38 ? 3
-                             : effectiveBright > 0.18 ? 2
-                             : 1;
-
-          for (let c = 0; c < clusterCount; c++) {
-            const spread = c === 0 ? 0.65 : 1.35;
-            const jx = (Math.random() - 0.5) * stepPx * spread;
-            const jy = (Math.random() - 0.5) * stepPx * spread;
-
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const idx = (y * cols + x) * 4;
+          const lum = (0.2126 * px[idx] + 0.7152 * px[idx + 1] + 0.0722 * px[idx + 2]) / 255;
+          if (lum > 0.05) {
+            // Exact square grid center — zero random offset jitter so alignment is crisp
             points.push({
-              x: startX + (x + 0.5) * stepPx + jx,
-              y: startY + (y + 0.5) * stepPx + jy,
-              bright: Math.min(1, effectiveBright * (0.95 + Math.random() * 0.3)),
+              x: startX + (x + 0.5) * cellSize,
+              y: startY + (y + 0.5) * cellSize,
+              bright: Math.min(1, lum * 1.3),
               isDust: 0.0,
-              sizeBoost: effectiveBright > 0.55 && c === 0 ? 1.35 : 1.0
+              size: (1.45 + Math.min(1, lum * 1.3) * 1.45) * dpr
             });
-          }
 
-          // Add delicate drifting stardust sparkles around contours and bright areas
-          if ((edge > 0.22 || lum > 0.45) && Math.random() < 0.14) {
-            const angle = Math.random() * Math.PI * 2;
-            const dist = stepPx * (1.8 + Math.random() * 8.5);
-            points.push({
-              x: startX + (x + 0.5) * stepPx + Math.cos(angle) * dist,
-              y: startY + (y + 0.5) * stepPx + Math.sin(angle) * dist,
-              bright: 0.65 + Math.random() * 0.35,
-              isDust: 1.0,
-              sizeBoost: 0.9 + Math.random() * 0.6
-            });
+            // Occasional outer stardust sparkles near brighter pixels
+            if (lum > 0.35 && Math.random() < 0.035) {
+              const ang = Math.random() * Math.PI * 2;
+              const dist = cellSize * (2.5 + Math.random() * 6.5);
+              points.push({
+                x: startX + (x + 0.5) * cellSize + Math.cos(ang) * dist,
+                y: startY + (y + 0.5) * cellSize + Math.sin(ang) * dist,
+                bright: 0.75,
+                isDust: 1.0,
+                size: (1.2 + Math.random() * 0.9) * dpr
+              });
+            }
           }
         }
       }
 
-      // If total exceeds MAX_DOTS, stride-sample evenly so no horizontal cut-off occurs
       let selected = points;
       if (points.length > MAX_DOTS) {
         selected = [];
@@ -453,7 +431,7 @@
         brightArr[i] = p.bright;
         dustArr[i] = p.isDust;
         seedArr[i] = Math.random();
-        sizeArr[i] = (1.55 + p.bright * 1.85) * p.sizeBoost * dpr;
+        sizeArr[i] = p.size;
       }
 
       uploadAttr(bufs.start, locs.aStart, 2, startArr);

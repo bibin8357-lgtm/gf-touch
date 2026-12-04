@@ -137,8 +137,7 @@
 
   <script>
     const IMAGE_SRC = "black.png";
-    // High-density light-dot count for smooth GPU rendering across mobile & desktop
-    const MAX_DOTS = 65000;
+    const MAX_DOTS = 75000;
 
     const canvas = document.getElementById("c");
     const gl = canvas.getContext("webgl", { alpha: false, antialias: false });
@@ -182,10 +181,9 @@
       varying float vAlpha;
 
       void main() {
-        float gatherDelay = aSeed * 45.0;
-        float morphDelay = aSeed * 55.0;
+        float gatherDelay = aSeed * 40.0;
+        float morphDelay = aSeed * 45.0;
 
-        // Rotate 3D sphere
         float cy = cos(uRotY), sy = sin(uRotY);
         float cx = cos(uRotX), sx = sin(uRotX);
 
@@ -202,42 +200,44 @@
         vec2 pos;
         float sizeMult = 1.0;
         float glow = 1.0;
+        float joinedFactor = 0.0;
 
         if (uTime < uRotateEnd + morphDelay) {
           float gProg = clamp((uTime - gatherDelay) / max(1.0, uGatherEnd - gatherDelay), 0.0, 1.0);
           float smoothG = gProg * gProg * (3.0 - 2.0 * gProg);
           pos = mix(aStart, spherePos, smoothG);
-          sizeMult = mix(0.85, clamp(persp, 0.55, 1.45), smoothG);
-          glow = 1.15 + (z2 / max(1.0, uSphereRadius)) * 0.35;
+          sizeMult = mix(0.85, clamp(persp, 0.55, 1.4), smoothG);
+          glow = 1.12 + (z2 / max(1.0, uSphereRadius)) * 0.32;
         } else {
-          float mProg = clamp((uTime - (uRotateEnd + morphDelay)) / 65.0, 0.0, 1.0);
+          float mProg = clamp((uTime - (uRotateEnd + morphDelay)) / 58.0, 0.0, 1.0);
           float smoothM = mProg * mProg * (3.0 - 2.0 * mProg);
+          joinedFactor = smoothM;
           pos = mix(spherePos, aTarget, smoothM);
 
-          // Touch / pointer gentle push in screen pixels
           if (uPointerActive > 0.5) {
             vec2 diff = pos - uPointer;
             float dist = length(diff);
-            if (dist < 70.0 && dist > 0.001) {
+            if (dist < 65.0 && dist > 0.001) {
               float force = (70.0 - dist) / 70.0;
-              pos += normalize(diff) * force * 18.0;
+              pos += normalize(diff) * force * 16.0 * (1.0 - smoothM * 0.45);
             }
           }
 
-          float twinkle = 0.88 + 0.18 * sin(uTime * 0.05 + aSeed * 62.83);
-          glow = twinkle;
+          // Subtle alive sparkle once joined into the portrait
+          float sparkle = 1.0 + 0.06 * sin(uTime * 0.045 + aSeed * 62.83) * smoothM;
+          glow = mix(1.1, sparkle, smoothM);
         }
 
-        // Convert pixel coords to WebGL clip space (-1..1)
         vec2 clip = vec2(
           (pos.x / uRes.x) * 2.0 - 1.0,
           1.0 - (pos.y / uRes.y) * 2.0
         );
 
         gl_Position = vec4(clip, 0.0, 1.0);
-        gl_PointSize = clamp(aSize * sizeMult, 1.2, 7.5);
+        // Slightly tighter dot size when joined so facial details stay crisp and well-defined
+        gl_PointSize = clamp(aSize * sizeMult * mix(1.15, 0.92, joinedFactor), 1.2, 6.5);
         vColor = aColor * glow;
-        vAlpha = uTime < gatherDelay ? 0.0 : 0.92;
+        vAlpha = uTime < gatherDelay ? 0.0 : mix(0.88, 0.98, joinedFactor);
       }
     `;
 
@@ -250,9 +250,9 @@
         vec2 coord = gl_PointCoord - vec2(0.5);
         float d = length(coord) * 2.0;
         if (d > 1.0) discard;
-        // Soft luminous light-dot falloff
-        float core = exp(-d * d * 3.2);
-        gl_FragColor = vec4(vColor * core * 1.35, vAlpha * core);
+        // Crisp luminous dot core with smooth edge falloff
+        float core = exp(-d * d * 4.2);
+        gl_FragColor = vec4(vColor * core * 1.18, vAlpha * core);
       }
     `;
 
@@ -326,8 +326,8 @@
       const startX = (w - drawW) / 2;
       const startY = (h - drawH) / 2;
 
-      const sampleW = Math.min(220, Math.round(drawW / 3));
-      const sampleH = Math.min(280, Math.round(drawH / 3));
+      const sampleW = Math.min(250, Math.round(drawW / 2.5));
+      const sampleH = Math.min(320, Math.round(drawH / 2.5));
 
       const temp = document.createElement("canvas");
       temp.width = sampleW;
@@ -336,29 +336,27 @@
       tctx.drawImage(img, 0, 0, sampleW, sampleH);
       const px = tctx.getImageData(0, 0, sampleW, sampleH).data;
 
-      // Collect weighted bright/subject pixels
       const candidates = [];
       for (let y = 0; y < sampleH; y++) {
         for (let x = 0; x < sampleW; x++) {
           const idx = (y * sampleW + x) * 4;
-          const r = clampByte((px[idx] - 128) * 1.25 + 128);
-          const g = clampByte((px[idx + 1] - 128) * 1.25 + 128);
-          const b = clampByte((px[idx + 2] - 128) * 1.25 + 128);
+          const r = px[idx];
+          const g = px[idx + 1];
+          const b = px[idx + 2];
           const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-          if (lum > 18) {
+          if (lum > 14) {
             candidates.push({
               nx: (x + 0.5) / sampleW,
               ny: (y + 0.5) / sampleH,
-              r: Math.min(1, (r * 1.3 + 20) / 255),
-              g: Math.min(1, (g * 1.3 + 20) / 255),
-              b: Math.min(1, (b * 1.3 + 20) / 255),
-              weight: lum / 255
+              r: Math.min(1, (r * 1.12 + 8) / 255),
+              g: Math.min(1, (g * 1.12 + 8) / 255),
+              b: Math.min(1, (b * 1.12 + 8) / 255)
             });
           }
         }
       }
 
-      const count = Math.min(MAX_DOTS, Math.max(8000, candidates.length * 3));
+      const count = Math.min(MAX_DOTS, Math.max(10000, candidates.length * 3));
       dotCount = count;
 
       const startArr = new Float32Array(count * 2);
@@ -369,16 +367,18 @@
       const sizeArr = new Float32Array(count);
 
       const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+      const cellW = drawW / sampleW;
+      const cellH = drawH / sampleH;
 
       for (let i = 0; i < count; i++) {
         const c = candidates[i % candidates.length];
-        const jitterX = (Math.random() - 0.5) * (drawW / sampleW) * 1.1;
-        const jitterY = (Math.random() - 0.5) * (drawH / sampleH) * 1.1;
+        // Small sub-pixel jitter so dots fill the portrait seamlessly without gaps
+        const jitterX = (Math.random() - 0.5) * cellW * 0.75;
+        const jitterY = (Math.random() - 0.5) * cellH * 0.75;
 
         targetArr[i * 2] = (startX + c.nx * drawW + jitterX) * dpr;
         targetArr[i * 2 + 1] = (startY + c.ny * drawH + jitterY) * dpr;
 
-        // Scatter light dots from different directions around the screen
         const side = i % 4;
         let sx, sy;
         if (side === 0) {
@@ -397,7 +397,6 @@
         startArr[i * 2] = sx * dpr;
         startArr[i * 2 + 1] = sy * dpr;
 
-        // Unit 3D Fibonacci sphere coordinates
         const syUnit = 1 - (i / Math.max(1, count - 1)) * 2;
         const rAtY = Math.sqrt(Math.max(0, 1 - syUnit * syUnit));
         const theta = goldenAngle * i;
@@ -410,7 +409,7 @@
         colorArr[i * 3 + 2] = c.b;
 
         seedArr[i] = Math.random();
-        sizeArr[i] = (1.6 + Math.random() * 2.1) * dpr;
+        sizeArr[i] = (1.5 + Math.random() * 1.6) * dpr;
       }
 
       uploadAttr(bufs.start, locs.aStart, 2, startArr);
@@ -428,7 +427,7 @@
 
     let t = 0;
     const GATHER_END = 85;
-    const ROTATE_END = 225; // Spins as a sphere before morphing into portrait
+    const ROTATE_END = 225;
 
     function render() {
       t++;
@@ -452,7 +451,7 @@
 
       gl.drawArrays(gl.POINTS, 0, dotCount);
 
-      if (t > ROTATE_END + 110) {
+      if (t > ROTATE_END + 100) {
         note.classList.add("show");
       }
 

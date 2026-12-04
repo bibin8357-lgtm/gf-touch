@@ -10,7 +10,7 @@
       width: 100vw;
       height: 100vh;
       overflow: hidden;
-      background: #030304;
+      background: #020203;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       display: flex;
       align-items: center;
@@ -23,7 +23,7 @@
     .screen {
       position: fixed;
       inset: 0;
-      background: radial-gradient(circle at center, #0e1214 0%, #030304 100%);
+      background: radial-gradient(circle at center, #0e1214 0%, #020203 100%);
       color: #eef4f6;
       display: flex;
       flex-direction: column;
@@ -47,13 +47,13 @@
       font-size: clamp(22px, 5vw, 32px);
       font-weight: 600;
       letter-spacing: 0.04em;
-      color: #f4d5a6;
-      text-shadow: 0 0 18px rgba(244, 213, 166, 0.35);
+      color: #ffffff;
+      text-shadow: 0 0 18px rgba(255, 255, 255, 0.35);
       animation: fadeUp 0.8s ease forwards;
     }
     .greet-sub {
       font-size: clamp(16px, 3.8vw, 22px);
-      color: #e4e8ec;
+      color: #d8dee4;
       letter-spacing: 0.03em;
       opacity: 0;
       animation: fadeUp 0.8s ease 0.35s forwards;
@@ -62,9 +62,9 @@
       margin-top: 24px;
       padding: 13px 26px;
       border-radius: 999px;
-      border: 1.5px solid rgba(244, 213, 166, 0.75);
-      background: rgba(244, 213, 166, 0.12);
-      color: #eef4f6;
+      border: 1.5px solid rgba(255, 255, 255, 0.75);
+      background: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
       font-family: inherit;
       font-size: 14px;
       letter-spacing: 0.08em;
@@ -74,8 +74,8 @@
       transition: background 0.25s ease, transform 0.25s ease, box-shadow 0.25s ease;
     }
     .go-btn:hover, .go-btn:active {
-      background: rgba(244, 213, 166, 0.26);
-      box-shadow: 0 0 22px rgba(244, 213, 166, 0.4);
+      background: rgba(255, 255, 255, 0.24);
+      box-shadow: 0 0 22px rgba(255, 255, 255, 0.4);
       transform: scale(1.04);
     }
 
@@ -89,7 +89,7 @@
       font-size: 16px;
       letter-spacing: 0.18em;
       text-transform: uppercase;
-      color: #f4d5a6;
+      color: #ffffff;
       animation: pulse 2.2s infinite ease-in-out;
     }
     @keyframes pulse {
@@ -115,7 +115,7 @@
 
   <script>
     const IMAGE_SRC = "black.png";
-    const MAX_DOTS = 80000;
+    const MAX_DOTS = 85000;
 
     const canvas = document.getElementById("c");
     const gl = canvas.getContext("webgl", { alpha: false, antialias: false });
@@ -157,6 +157,7 @@
 
       varying vec3 vColor;
       varying float vAlpha;
+      varying float vSquareMode;
 
       void main() {
         float gatherDelay = aSeed * 35.0;
@@ -179,13 +180,8 @@
         float radialDist = length(vec2(x1, y2)) / max(1.0, uSphereRadius);
         float rimGlow = pow(clamp(radialDist, 0.0, 1.0), 3.0) * 0.55;
 
-        // Warm golden-amber shadow to luminous ivory-white highlight palette
-        vec3 warmShadow = vec3(0.76, 0.55, 0.33);
-        vec3 warmMid = vec3(1.0, 0.85, 0.64);
-        vec3 brightCore = vec3(1.0, 0.98, 0.93);
-        vec3 dotColor = aBright < 0.5
-          ? mix(warmShadow, warmMid, aBright / 0.5)
-          : mix(warmMid, brightCore, (aBright - 0.5) / 0.5);
+        // Crisp pure-white light particle palette
+        vec3 dotColor = vec3(0.97, 0.99, 1.0);
 
         vec2 pos;
         float sizeMult = 1.0;
@@ -196,37 +192,39 @@
           pos = mix(aStart, spherePos, smoothG);
           sizeMult = mix(0.85, clamp(persp * (0.75 + frontLight * 0.4), 0.55, 1.3), smoothG);
 
-          float sphereGlow = 0.4 + frontLight * 1.05 + rimGlow;
+          float sphereGlow = 0.4 + frontLight * 1.1 + rimGlow;
           vColor = dotColor * sphereGlow;
           vAlpha = uTime < gatherDelay ? 0.0 : (0.28 + frontLight * 0.72);
+          vSquareMode = 0.0;
         } else {
           float mProg = clamp((uTime - (uRotateEnd + morphDelay)) / 56.0, 0.0, 1.0);
           float smoothM = mProg * mProg * (3.0 - 2.0 * mProg);
           pos = mix(spherePos, aTarget, smoothM);
+          vSquareMode = smoothM;
 
-          // Gentle floating drift only for outer stardust specks
           if (aDust > 0.5) {
             float floatAngle = uTime * 0.025 + aSeed * 62.83;
-            pos += vec2(cos(floatAngle), sin(floatAngle * 1.3)) * (3.0 * smoothM);
+            pos += vec2(cos(floatAngle), sin(floatAngle * 1.3)) * (3.5 * smoothM);
           }
 
           if (uPointerActive > 0.5) {
             vec2 diff = pos - uPointer;
             float dist = length(diff);
-            if (dist < 68.0 && dist > 0.001) {
-              float force = (68.0 - dist) / 68.0;
-              pos += normalize(diff) * force * 16.0 * (1.0 - smoothM * 0.45);
+            if (dist < 70.0 && dist > 0.001) {
+              float force = (70.0 - dist) / 70.0;
+              pos += normalize(diff) * force * 16.0 * (1.0 - smoothM * 0.4);
             }
           }
 
-          float twinkle = 0.9 + 0.25 * sin(uTime * 0.05 + aSeed * 62.83);
-          float shade = mix(0.42, 1.85, pow(aBright, 0.68));
+          float starPulse = pow(max(0.0, sin(uTime * 0.06 + aSeed * 94.24)), 4.0);
+          float twinkle = 0.92 + 0.32 * starPulse;
+          float shade = mix(0.45, 1.85, pow(aBright, 0.68));
           vColor = dotColor * shade * twinkle;
           vAlpha = uTime < gatherDelay
             ? 0.0
             : (aDust > 0.5
-                ? clamp(0.45 + 0.35 * sin(uTime * 0.07 + aSeed * 80.0), 0.0, 0.95)
-                : clamp(0.32 + aBright * 0.68, 0.0, 0.99));
+                ? clamp(0.5 + 0.45 * starPulse, 0.0, 0.98)
+                : clamp(0.4 + aBright * 0.6, 0.0, 1.0));
         }
 
         vec2 clip = vec2(
@@ -235,7 +233,7 @@
         );
 
         gl_Position = vec4(clip, 0.0, 1.0);
-        gl_PointSize = clamp(aSize * sizeMult, 1.4, 5.6);
+        gl_PointSize = clamp(aSize * sizeMult, 1.5, 6.0);
       }
     `;
 
@@ -243,14 +241,20 @@
       precision mediump float;
       varying vec3 vColor;
       varying float vAlpha;
+      varying float vSquareMode;
 
       void main() {
-        vec2 coord = gl_PointCoord - vec2(0.5);
-        float d = length(coord) * 2.0;
+        vec2 coord = abs(gl_PointCoord - vec2(0.5)) * 2.0;
+        // Blend from round light dots on the sphere to crisp glowing square pixels in the portrait
+        float dRound = length(coord);
+        float dSquare = max(coord.x, coord.y);
+        float d = mix(dRound, dSquare, vSquareMode);
+
         if (d > 1.0) discard;
-        // Crisp dot core with soft warm glow
-        float core = exp(-d * d * 3.8);
-        gl_FragColor = vec4(vColor * core * 1.2, vAlpha * core);
+
+        // Sharp luminous square edge with subtle inner glow
+        float shape = mix(exp(-d * d * 3.2), smoothstep(1.0, 0.55, d), vSquareMode);
+        gl_FragColor = vec4(vColor * (0.9 + 0.35 * shape), clamp(vAlpha * shape, 0.0, 1.0));
       }
     `;
 
@@ -318,55 +322,70 @@
       canvas.height = Math.floor(h * dpr);
       gl.viewport(0, 0, canvas.width, canvas.height);
 
-      // Fit portrait cleanly inside a balanced frame while preserving aspect ratio
-      const imgAspect = img.width / img.height;
-      let drawW = w * 0.9;
-      let drawH = drawW / imgAspect;
-      if (drawH > h * 0.82) {
-        drawH = h * 0.82;
-        drawW = drawH * imgAspect;
-      }
+      // Perfect 1:1 square frame centered on screen
+      const squareSize = Math.min(w * 0.9, h * 0.72);
+      const startX = (w - squareSize) / 2;
+      const startY = (h - squareSize) / 2;
 
-      // Equal square grid step size (cellSize) so rows and columns form exact squares
-      const targetCols = Math.min(220, Math.max(110, Math.round(drawW / 2.2)));
-      const cellSize = drawW / targetCols;
-      const cols = Math.max(1, Math.round(drawW / cellSize));
-      const rows = Math.max(1, Math.round(drawH / cellSize));
-      const actualW = cols * cellSize;
-      const actualH = rows * cellSize;
-      const startX = (w - actualW) / 2;
-      const startY = (h - actualH) / 2;
+      // Center-crop source image into a 1:1 square so proportions stay natural and unstretched
+      const srcSide = Math.min(img.width, img.height);
+      const srcX = (img.width - srcSide) / 2;
+      const srcY = (img.height - srcSide) * 0.25;
+
+      // Exact square grid where every cell is a crisp square particle aligned row-by-row
+      const gridDim = Math.min(200, Math.max(115, Math.round(squareSize / 2.6)));
+      const cellSize = squareSize / gridDim;
 
       const temp = document.createElement("canvas");
-      temp.width = cols;
-      temp.height = rows;
+      temp.width = gridDim;
+      temp.height = gridDim;
       const tctx = temp.getContext("2d");
-      tctx.drawImage(img, 0, 0, cols, rows);
-      const px = tctx.getImageData(0, 0, cols, rows).data;
+      tctx.drawImage(img, srcX, srcY, srcSide, srcSide, 0, 0, gridDim, gridDim);
+      const px = tctx.getImageData(0, 0, gridDim, gridDim).data;
+
+      const lumMap = new Float32Array(gridDim * gridDim);
+      for (let i = 0; i < gridDim * gridDim; i++) {
+        const idx = i * 4;
+        lumMap[i] = (0.2126 * px[idx] + 0.7152 * px[idx + 1] + 0.0722 * px[idx + 2]) / 255;
+      }
 
       const points = [];
-      for (let y = 0; y < rows; y++) {
-        for (let x = 0; x < cols; x++) {
-          const idx = (y * cols + x) * 4;
-          const lum = (0.2126 * px[idx] + 0.7152 * px[idx + 1] + 0.0722 * px[idx + 2]) / 255;
-          if (lum > 0.05) {
-            // Exact square grid center — zero random offset jitter so alignment is crisp
-            points.push({
-              x: startX + (x + 0.5) * cellSize,
-              y: startY + (y + 0.5) * cellSize,
-              bright: Math.min(1, lum * 1.3),
-              isDust: 0.0,
-              size: (1.45 + Math.min(1, lum * 1.3) * 1.45) * dpr
-            });
+      for (let y = 0; y < gridDim; y++) {
+        for (let x = 0; x < gridDim; x++) {
+          const i = y * gridDim + x;
+          const lum = lumMap[i];
 
-            // Occasional outer stardust sparkles near brighter pixels
-            if (lum > 0.35 && Math.random() < 0.035) {
-              const ang = Math.random() * Math.PI * 2;
-              const dist = cellSize * (2.5 + Math.random() * 6.5);
+          let edge = 0;
+          if (x > 0 && x < gridDim - 1 && y > 0 && y < gridDim - 1) {
+            const gx = lumMap[i + 1] - lumMap[i - 1];
+            const gy = lumMap[i + gridDim] - lumMap[i - gridDim];
+            edge = Math.min(1, Math.hypot(gx, gy) * 2.0);
+          }
+          const tone = Math.min(1, Math.max(lum, edge * 0.7));
+
+          if (tone < 0.05) continue;
+
+          // Exact square-grid alignment (zero random XY offset) + size scaled by brightness
+          const sqSize = Math.max(1.4, cellSize * (0.48 + tone * 0.44)) * dpr;
+          points.push({
+            x: startX + (x + 0.5) * cellSize,
+            y: startY + (y + 0.5) * cellSize,
+            bright: Math.min(1, tone * 1.25),
+            isDust: 0.0,
+            size: sqSize
+          });
+
+          // Subtle floating outer stardust around contours
+          if ((edge > 0.25 || tone > 0.5) && Math.random() < 0.045) {
+            const ang = Math.random() * Math.PI * 2;
+            const dist = cellSize * (2.5 + Math.random() * 7.0);
+            const dx = startX + (x + 0.5) * cellSize + Math.cos(ang) * dist;
+            const dy = startY + (y + 0.5) * cellSize + Math.sin(ang) * dist;
+            if (dx >= startX && dx <= startX + squareSize && dy >= startY && dy <= startY + squareSize) {
               points.push({
-                x: startX + (x + 0.5) * cellSize + Math.cos(ang) * dist,
-                y: startY + (y + 0.5) * cellSize + Math.sin(ang) * dist,
-                bright: 0.75,
+                x: dx,
+                y: dy,
+                bright: 0.85,
                 isDust: 1.0,
                 size: (1.2 + Math.random() * 0.9) * dpr
               });
@@ -454,7 +473,7 @@
 
     function render() {
       t++;
-      gl.clearColor(0.012, 0.012, 0.016, 1.0);
+      gl.clearColor(0.008, 0.008, 0.012, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT);
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);

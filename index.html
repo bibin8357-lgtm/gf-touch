@@ -173,6 +173,7 @@
       uniform float uRotateEnd;
       uniform float uRotY;
       uniform float uRotX;
+      uniform float uRotZ;
       uniform float uSphereRadius;
       uniform vec2 uPointer;
       uniform float uPointerActive;
@@ -181,21 +182,31 @@
       varying float vAlpha;
 
       void main() {
-        float gatherDelay = aSeed * 40.0;
-        float morphDelay = aSeed * 45.0;
+        float gatherDelay = aSeed * 38.0;
+        float morphDelay = aSeed * 44.0;
 
         float cy = cos(uRotY), sy = sin(uRotY);
         float cx = cos(uRotX), sx = sin(uRotX);
+        float cz = cos(uRotZ), sz = sin(uRotZ);
 
-        vec3 sp = aSphere * uSphereRadius;
+        // Gentle breathing pulse on the sphere
+        float breathe = 1.0 + 0.045 * sin(uTime * 0.045 + aSeed * 6.2831);
+        vec3 sp = aSphere * uSphereRadius * breathe;
+
+        // Rotate around Y, then X, then slight Z tilt
         float x1 = sp.x * cy - sp.z * sy;
         float z1 = sp.x * sy + sp.z * cy;
         float y1 = sp.y * cx - z1 * sx;
         float z2 = sp.y * sx + z1 * cx;
 
-        float fov = 620.0;
-        float persp = fov / max(120.0, fov + z2);
-        vec2 spherePos = vec2(uRes.x * 0.5 + x1 * persp, uRes.y * 0.5 + y1 * persp);
+        float x2 = x1 * cz - y1 * sz;
+        float y2 = x1 * sz + y1 * cz;
+
+        float fov = 640.0;
+        float persp = fov / max(140.0, fov + z2);
+        vec2 spherePos = vec2(uRes.x * 0.5 + x2 * persp, uRes.y * 0.5 + y2 * persp);
+
+        float depthNorm = clamp((z2 / max(1.0, uSphereRadius)) * 0.5 + 0.5, 0.0, 1.0);
 
         vec2 pos;
         float sizeMult = 1.0;
@@ -206,8 +217,11 @@
           float gProg = clamp((uTime - gatherDelay) / max(1.0, uGatherEnd - gatherDelay), 0.0, 1.0);
           float smoothG = gProg * gProg * (3.0 - 2.0 * gProg);
           pos = mix(aStart, spherePos, smoothG);
-          sizeMult = mix(0.85, clamp(persp, 0.55, 1.4), smoothG);
-          glow = 1.12 + (z2 / max(1.0, uSphereRadius)) * 0.32;
+          sizeMult = mix(0.85, clamp(persp * (0.75 + depthNorm * 0.55), 0.55, 1.55), smoothG);
+          // Front dots shine brighter with a soft cyan-gold rim tint; back dots recede gently
+          vec3 rimTint = mix(vec3(0.45, 0.92, 0.95), vec3(1.0, 0.88, 0.75), depthNorm);
+          glow = mix(0.65, 1.48, depthNorm) * (0.9 + 0.14 * sin(uTime * 0.08 + aSeed * 50.0));
+          vColor = mix(aColor, aColor * rimTint + rimTint * 0.14, 0.55) * glow;
         } else {
           float mProg = clamp((uTime - (uRotateEnd + morphDelay)) / 58.0, 0.0, 1.0);
           float smoothM = mProg * mProg * (3.0 - 2.0 * mProg);
@@ -223,9 +237,9 @@
             }
           }
 
-          // Subtle alive sparkle once joined into the portrait
           float sparkle = 1.0 + 0.06 * sin(uTime * 0.045 + aSeed * 62.83) * smoothM;
-          glow = mix(1.1, sparkle, smoothM);
+          glow = mix(1.15, sparkle, smoothM);
+          vColor = aColor * glow;
         }
 
         vec2 clip = vec2(
@@ -234,10 +248,8 @@
         );
 
         gl_Position = vec4(clip, 0.0, 1.0);
-        // Slightly tighter dot size when joined so facial details stay crisp and well-defined
-        gl_PointSize = clamp(aSize * sizeMult * mix(1.15, 0.92, joinedFactor), 1.2, 6.5);
-        vColor = aColor * glow;
-        vAlpha = uTime < gatherDelay ? 0.0 : mix(0.88, 0.98, joinedFactor);
+        gl_PointSize = clamp(aSize * sizeMult * mix(1.2, 0.92, joinedFactor), 1.2, 7.2);
+        vAlpha = uTime < gatherDelay ? 0.0 : mix(0.38 + depthNorm * 0.62, 0.98, joinedFactor);
       }
     `;
 
@@ -250,9 +262,8 @@
         vec2 coord = gl_PointCoord - vec2(0.5);
         float d = length(coord) * 2.0;
         if (d > 1.0) discard;
-        // Crisp luminous dot core with smooth edge falloff
-        float core = exp(-d * d * 4.2);
-        gl_FragColor = vec4(vColor * core * 1.18, vAlpha * core);
+        float core = exp(-d * d * 4.0);
+        gl_FragColor = vec4(vColor * core * 1.22, vAlpha * core);
       }
     `;
 
@@ -282,6 +293,7 @@
       uRotateEnd: gl.getUniformLocation(prog, "uRotateEnd"),
       uRotY: gl.getUniformLocation(prog, "uRotY"),
       uRotX: gl.getUniformLocation(prog, "uRotX"),
+      uRotZ: gl.getUniformLocation(prog, "uRotZ"),
       uSphereRadius: gl.getUniformLocation(prog, "uSphereRadius"),
       uPointer: gl.getUniformLocation(prog, "uPointer"),
       uPointerActive: gl.getUniformLocation(prog, "uPointerActive")
@@ -295,8 +307,6 @@
       seed: gl.createBuffer(),
       size: gl.createBuffer()
     };
-
-    function clampByte(n) { return Math.max(0, Math.min(255, Math.round(n))); }
 
     function uploadAttr(buf, loc, size, arr) {
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -369,10 +379,10 @@
       const goldenAngle = Math.PI * (3 - Math.sqrt(5));
       const cellW = drawW / sampleW;
       const cellH = drawH / sampleH;
+      const ringCount = Math.floor(count * 0.14); // 14% form a tilted halo ring around the sphere
 
       for (let i = 0; i < count; i++) {
         const c = candidates[i % candidates.length];
-        // Small sub-pixel jitter so dots fill the portrait seamlessly without gaps
         const jitterX = (Math.random() - 0.5) * cellW * 0.75;
         const jitterY = (Math.random() - 0.5) * cellH * 0.75;
 
@@ -397,19 +407,35 @@
         startArr[i * 2] = sx * dpr;
         startArr[i * 2 + 1] = sy * dpr;
 
-        const syUnit = 1 - (i / Math.max(1, count - 1)) * 2;
-        const rAtY = Math.sqrt(Math.max(0, 1 - syUnit * syUnit));
-        const theta = goldenAngle * i;
-        sphereArr[i * 3] = Math.cos(theta) * rAtY;
-        sphereArr[i * 3 + 1] = syUnit;
-        sphereArr[i * 3 + 2] = Math.sin(theta) * rAtY;
+        if (i < ringCount) {
+          // Tilted orbital halo ring slightly wider than the globe
+          const ang = (i / ringCount) * Math.PI * 2;
+          const rRing = 1.24 + (Math.random() - 0.5) * 0.08;
+          const rx = Math.cos(ang) * rRing;
+          const rz = Math.sin(ang) * rRing;
+          const ry = (Math.random() - 0.5) * 0.05;
+          // Tilt ring by ~28 deg
+          const tilt = 0.48;
+          sphereArr[i * 3] = rx;
+          sphereArr[i * 3 + 1] = ry * Math.cos(tilt) - rz * Math.sin(tilt);
+          sphereArr[i * 3 + 2] = ry * Math.sin(tilt) + rz * Math.cos(tilt);
+        } else {
+          const idxSphere = i - ringCount;
+          const totalSphere = Math.max(1, count - ringCount);
+          const syUnit = 1 - (idxSphere / Math.max(1, totalSphere - 1)) * 2;
+          const rAtY = Math.sqrt(Math.max(0, 1 - syUnit * syUnit));
+          const theta = goldenAngle * idxSphere;
+          sphereArr[i * 3] = Math.cos(theta) * rAtY;
+          sphereArr[i * 3 + 1] = syUnit;
+          sphereArr[i * 3 + 2] = Math.sin(theta) * rAtY;
+        }
 
         colorArr[i * 3] = c.r;
         colorArr[i * 3 + 1] = c.g;
         colorArr[i * 3 + 2] = c.b;
 
         seedArr[i] = Math.random();
-        sizeArr[i] = (1.5 + Math.random() * 1.6) * dpr;
+        sizeArr[i] = (1.5 + Math.random() * 1.65) * dpr;
       }
 
       uploadAttr(bufs.start, locs.aStart, 2, startArr);
@@ -427,7 +453,7 @@
 
     let t = 0;
     const GATHER_END = 85;
-    const ROTATE_END = 225;
+    const ROTATE_END = 240;
 
     function render() {
       t++;
@@ -436,8 +462,9 @@
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const sphereRadius = Math.min(canvas.width, canvas.height) * 0.25;
-      const rotY = t * 0.032;
-      const rotX = Math.sin(t * 0.014) * 0.35;
+      const rotY = t * 0.034;
+      const rotX = Math.sin(t * 0.015) * 0.38;
+      const rotZ = Math.cos(t * 0.01) * 0.14;
 
       gl.uniform2f(locs.uRes, canvas.width, canvas.height);
       gl.uniform1f(locs.uTime, t);
@@ -445,6 +472,7 @@
       gl.uniform1f(locs.uRotateEnd, ROTATE_END);
       gl.uniform1f(locs.uRotY, rotY);
       gl.uniform1f(locs.uRotX, rotX);
+      gl.uniform1f(locs.uRotZ, rotZ);
       gl.uniform1f(locs.uSphereRadius, sphereRadius);
       gl.uniform2f(locs.uPointer, pointer.x * dpr, pointer.y * dpr);
       gl.uniform1f(locs.uPointerActive, pointer.active ? 1.0 : 0.0);

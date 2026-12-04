@@ -245,14 +245,12 @@
 
       void main() {
         vec2 coord = abs(gl_PointCoord - vec2(0.5)) * 2.0;
-        // Blend from round light dots on the sphere to crisp glowing square pixels in the portrait
         float dRound = length(coord);
         float dSquare = max(coord.x, coord.y);
         float d = mix(dRound, dSquare, vSquareMode);
 
         if (d > 1.0) discard;
 
-        // Sharp luminous square edge with subtle inner glow
         float shape = mix(exp(-d * d * 3.2), smoothstep(1.0, 0.55, d), vSquareMode);
         gl_FragColor = vec4(vColor * (0.9 + 0.35 * shape), clamp(vAlpha * shape, 0.0, 1.0));
       }
@@ -322,50 +320,54 @@
       canvas.height = Math.floor(h * dpr);
       gl.viewport(0, 0, canvas.width, canvas.height);
 
-      // Perfect 1:1 square frame centered on screen
-      const squareSize = Math.min(w * 0.9, h * 0.72);
-      const startX = (w - squareSize) / 2;
-      const startY = (h - squareSize) / 2;
+      // Fit full image cleanly inside a centered square box without cropping any part of the photo
+      const boxSize = Math.min(w * 0.9, h * 0.72);
+      const imgAspect = img.width / img.height;
+      let drawW, drawH;
+      if (imgAspect >= 1) {
+        drawW = boxSize;
+        drawH = boxSize / imgAspect;
+      } else {
+        drawH = boxSize;
+        drawW = boxSize * imgAspect;
+      }
 
-      // Center-crop source image into a 1:1 square so proportions stay natural and unstretched
-      const srcSide = Math.min(img.width, img.height);
-      const srcX = (img.width - srcSide) / 2;
-      const srcY = (img.height - srcSide) * 0.25;
+      const startX = (w - drawW) / 2;
+      const startY = (h - drawH) / 2;
 
-      // Exact square grid where every cell is a crisp square particle aligned row-by-row
-      const gridDim = Math.min(200, Math.max(115, Math.round(squareSize / 2.6)));
-      const cellSize = squareSize / gridDim;
+      const gridCols = Math.min(200, Math.max(100, Math.round(drawW / 2.2)));
+      const cellSize = drawW / gridCols;
+      const gridRows = Math.max(60, Math.round(drawH / cellSize));
 
       const temp = document.createElement("canvas");
-      temp.width = gridDim;
-      temp.height = gridDim;
+      temp.width = gridCols;
+      temp.height = gridRows;
       const tctx = temp.getContext("2d");
-      tctx.drawImage(img, srcX, srcY, srcSide, srcSide, 0, 0, gridDim, gridDim);
-      const px = tctx.getImageData(0, 0, gridDim, gridDim).data;
+      tctx.drawImage(img, 0, 0, img.width, img.height, 0, 0, gridCols, gridRows);
+      const px = tctx.getImageData(0, 0, gridCols, gridRows).data;
 
-      const lumMap = new Float32Array(gridDim * gridDim);
-      for (let i = 0; i < gridDim * gridDim; i++) {
+      const lumMap = new Float32Array(gridCols * gridRows);
+      for (let i = 0; i < gridCols * gridRows; i++) {
         const idx = i * 4;
         lumMap[i] = (0.2126 * px[idx] + 0.7152 * px[idx + 1] + 0.0722 * px[idx + 2]) / 255;
       }
 
       const points = [];
-      for (let y = 0; y < gridDim; y++) {
-        for (let x = 0; x < gridDim; x++) {
-          const i = y * gridDim + x;
+      for (let y = 0; y < gridRows; y++) {
+        for (let x = 0; x < gridCols; x++) {
+          const i = y * gridCols + x;
           const lum = lumMap[i];
 
           let edge = 0;
-          if (x > 0 && x < gridDim - 1 && y > 0 && y < gridDim - 1) {
+          if (x > 0 && x < gridCols - 1 && y > 0 && y < gridRows - 1) {
             const gx = lumMap[i + 1] - lumMap[i - 1];
-            const gy = lumMap[i + gridDim] - lumMap[i - gridDim];
+            const gy = lumMap[i + gridCols] - lumMap[i - gridCols];
             edge = Math.min(1, Math.hypot(gx, gy) * 2.0);
           }
           const tone = Math.min(1, Math.max(lum, edge * 0.7));
 
           if (tone < 0.05) continue;
 
-          // Exact square-grid alignment (zero random XY offset) + size scaled by brightness
           const sqSize = Math.max(1.4, cellSize * (0.48 + tone * 0.44)) * dpr;
           points.push({
             x: startX + (x + 0.5) * cellSize,
@@ -375,13 +377,12 @@
             size: sqSize
           });
 
-          // Subtle floating outer stardust around contours
           if ((edge > 0.25 || tone > 0.5) && Math.random() < 0.045) {
             const ang = Math.random() * Math.PI * 2;
             const dist = cellSize * (2.5 + Math.random() * 7.0);
             const dx = startX + (x + 0.5) * cellSize + Math.cos(ang) * dist;
             const dy = startY + (y + 0.5) * cellSize + Math.sin(ang) * dist;
-            if (dx >= startX && dx <= startX + squareSize && dy >= startY && dy <= startY + squareSize) {
+            if (dx >= startX && dx <= startX + drawW && dy >= startY && dy <= startY + drawH) {
               points.push({
                 x: dx,
                 y: dy,

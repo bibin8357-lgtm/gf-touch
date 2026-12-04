@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>For You — Bibin Binoy</title>
+  <title>For You</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       width: 100vw;
       height: 100vh;
       overflow: hidden;
-      background: #050608;
+      background: #040405;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       display: flex;
       align-items: center;
@@ -23,7 +23,7 @@
     .screen {
       position: fixed;
       inset: 0;
-      background: radial-gradient(circle at center, #0d1317 0%, #050608 100%);
+      background: radial-gradient(circle at center, #0e1214 0%, #040405 100%);
       color: #eef4f6;
       display: flex;
       flex-direction: column;
@@ -47,13 +47,13 @@
       font-size: clamp(22px, 5vw, 32px);
       font-weight: 600;
       letter-spacing: 0.04em;
-      color: #4fd1c5;
-      text-shadow: 0 0 18px rgba(79, 209, 197, 0.35);
+      color: #f4d5a6;
+      text-shadow: 0 0 18px rgba(244, 213, 166, 0.35);
       animation: fadeUp 0.8s ease forwards;
     }
     .greet-sub {
       font-size: clamp(16px, 3.8vw, 22px);
-      color: #d8e4e8;
+      color: #e4e8ec;
       letter-spacing: 0.03em;
       opacity: 0;
       animation: fadeUp 0.8s ease 0.35s forwards;
@@ -62,8 +62,8 @@
       margin-top: 24px;
       padding: 13px 26px;
       border-radius: 999px;
-      border: 1.5px solid rgba(79, 209, 197, 0.75);
-      background: rgba(79, 209, 197, 0.14);
+      border: 1.5px solid rgba(244, 213, 166, 0.75);
+      background: rgba(244, 213, 166, 0.12);
       color: #eef4f6;
       font-family: inherit;
       font-size: 14px;
@@ -74,8 +74,8 @@
       transition: background 0.25s ease, transform 0.25s ease, box-shadow 0.25s ease;
     }
     .go-btn:hover, .go-btn:active {
-      background: rgba(79, 209, 197, 0.28);
-      box-shadow: 0 0 22px rgba(79, 209, 197, 0.4);
+      background: rgba(244, 213, 166, 0.26);
+      box-shadow: 0 0 22px rgba(244, 213, 166, 0.4);
       transform: scale(1.04);
     }
 
@@ -89,33 +89,13 @@
       font-size: 16px;
       letter-spacing: 0.18em;
       text-transform: uppercase;
-      color: #4fd1c5;
+      color: #f4d5a6;
       animation: pulse 2.2s infinite ease-in-out;
-    }
-    .by-text {
-      font-size: 12px;
-      letter-spacing: 0.08em;
-      color: #8b989e;
     }
     @keyframes pulse {
       0%, 100% { opacity: 0.55; transform: scale(0.98); }
       50% { opacity: 1; transform: scale(1.02); }
     }
-
-    #note {
-      position: fixed;
-      bottom: 24px;
-      color: rgba(238, 244, 246, 0.9);
-      font-size: 13px;
-      letter-spacing: 0.1em;
-      opacity: 0;
-      transform: translateY(8px);
-      transition: opacity 1.4s ease, transform 1.4s ease;
-      pointer-events: none;
-      z-index: 5;
-      text-shadow: 0 0 12px rgba(79, 209, 197, 0.45);
-    }
-    #note.show { opacity: 1; transform: translateY(0); }
   </style>
 </head>
 <body>
@@ -129,22 +109,19 @@
   <!-- Image Touch Page -->
   <div id="touch-page" class="screen hidden">
     <div class="tap-text">Touch the screen</div>
-    <div class="by-text">from Bibin Binoy</div>
   </div>
 
   <canvas id="c"></canvas>
-  <div id="note">Made for you — Bibin Binoy</div>
 
   <script>
     const IMAGE_SRC = "black.png";
-    const MAX_DOTS = 65000;
+    const MAX_DOTS = 70000;
 
     const canvas = document.getElementById("c");
     const gl = canvas.getContext("webgl", { alpha: false, antialias: false });
     const openPage = document.getElementById("open-page");
     const openImageBtn = document.getElementById("open-image-btn");
     const touchPage = document.getElementById("touch-page");
-    const note = document.getElementById("note");
 
     let started = false;
     let ready = false;
@@ -164,6 +141,7 @@
       attribute vec3 aSphere;
       attribute vec2 aTarget;
       attribute float aBright;
+      attribute float aDust;
       attribute float aSeed;
       attribute float aSize;
 
@@ -182,7 +160,7 @@
 
       void main() {
         float gatherDelay = aSeed * 35.0;
-        float morphDelay = aSeed * 42.0;
+        float morphDelay = aSeed * 44.0;
 
         float cy = cos(uRotY), sy = sin(uRotY);
         float cx = cos(uTiltX), sx = sin(uTiltX);
@@ -199,10 +177,14 @@
 
         float frontLight = clamp((-z2 / max(1.0, uSphereRadius)) * 0.5 + 0.5, 0.0, 1.0);
         float radialDist = length(vec2(x1, y2)) / max(1.0, uSphereRadius);
-        float rimGlow = pow(clamp(radialDist, 0.0, 1.0), 3.0) * 0.55;
+        float rimGlow = pow(clamp(radialDist, 0.0, 1.0), 3.0) * 0.5;
 
-        // Clean non-colorful light palette: soft ice-white with subtle cyan-pearl tint
-        vec3 dotTint = mix(vec3(0.76, 0.92, 0.95), vec3(0.98, 0.99, 1.0), aBright);
+        vec3 warmShadow = vec3(0.58, 0.42, 0.26);
+        vec3 warmMid = vec3(0.95, 0.78, 0.54);
+        vec3 brightCore = vec3(1.0, 0.96, 0.88);
+        vec3 dotColor = aBright < 0.55
+          ? mix(warmShadow, warmMid, aBright / 0.55)
+          : mix(warmMid, brightCore, (aBright - 0.55) / 0.45);
 
         vec2 pos;
         float sizeMult = 1.0;
@@ -213,27 +195,30 @@
           pos = mix(aStart, spherePos, smoothG);
           sizeMult = mix(0.85, clamp(persp * (0.75 + frontLight * 0.4), 0.55, 1.3), smoothG);
 
-          float sphereGlow = 0.42 + frontLight * 0.95 + rimGlow;
-          vColor = dotTint * sphereGlow;
-          vAlpha = uTime < gatherDelay ? 0.0 : (0.28 + frontLight * 0.72);
+          float sphereGlow = 0.35 + frontLight * 1.0 + rimGlow;
+          vColor = dotColor * sphereGlow;
+          vAlpha = uTime < gatherDelay ? 0.0 : (0.25 + frontLight * 0.75);
         } else {
-          float mProg = clamp((uTime - (uRotateEnd + morphDelay)) / 55.0, 0.0, 1.0);
+          float mProg = clamp((uTime - (uRotateEnd + morphDelay)) / 58.0, 0.0, 1.0);
           float smoothM = mProg * mProg * (3.0 - 2.0 * mProg);
           pos = mix(spherePos, aTarget, smoothM);
 
           if (uPointerActive > 0.5) {
             vec2 diff = pos - uPointer;
             float dist = length(diff);
-            if (dist < 65.0 && dist > 0.001) {
-              float force = (65.0 - dist) / 65.0;
-              pos += normalize(diff) * force * 14.0 * (1.0 - smoothM * 0.5);
+            if (dist < 68.0 && dist > 0.001) {
+              float force = (68.0 - dist) / 68.0;
+              pos += normalize(diff) * force * 16.0 * (1.0 - smoothM * 0.4);
             }
           }
 
-          float sparkle = 0.92 + 0.12 * sin(uTime * 0.045 + aSeed * 62.83);
-          float imgShade = mix(0.18, 1.45, pow(aBright, 0.78));
-          vColor = dotTint * imgShade * sparkle;
-          vAlpha = uTime < gatherDelay ? 0.0 : clamp(0.2 + aBright * 0.8, 0.0, 0.98);
+          float twinkle = 0.85 + 0.25 * sin(uTime * 0.055 + aSeed * 62.83);
+          float dustBoost = aDust > 0.5 ? (1.15 + 0.35 * sin(uTime * 0.08 + aSeed * 90.0)) : 1.0;
+          float shade = mix(0.22, 1.55, pow(aBright, 0.72));
+          vColor = dotColor * shade * twinkle * dustBoost;
+          vAlpha = uTime < gatherDelay
+            ? 0.0
+            : (aDust > 0.5 ? clamp(0.45 + aBright * 0.55, 0.0, 0.95) : clamp(0.18 + aBright * 0.82, 0.0, 0.98));
         }
 
         vec2 clip = vec2(
@@ -242,7 +227,7 @@
         );
 
         gl_Position = vec4(clip, 0.0, 1.0);
-        gl_PointSize = clamp(aSize * sizeMult, 1.4, 5.5);
+        gl_PointSize = clamp(aSize * sizeMult, 1.2, 5.2);
       }
     `;
 
@@ -255,7 +240,7 @@
         vec2 coord = gl_PointCoord - vec2(0.5);
         float d = length(coord) * 2.0;
         if (d > 1.0) discard;
-        float core = exp(-d * d * 3.6);
+        float core = exp(-d * d * 4.4);
         gl_FragColor = vec4(vColor * core * 1.25, vAlpha * core);
       }
     `;
@@ -278,6 +263,7 @@
       aSphere: gl.getAttribLocation(prog, "aSphere"),
       aTarget: gl.getAttribLocation(prog, "aTarget"),
       aBright: gl.getAttribLocation(prog, "aBright"),
+      aDust: gl.getAttribLocation(prog, "aDust"),
       aSeed: gl.getAttribLocation(prog, "aSeed"),
       aSize: gl.getAttribLocation(prog, "aSize"),
       uRes: gl.getUniformLocation(prog, "uRes"),
@@ -296,6 +282,7 @@
       sphere: gl.createBuffer(),
       target: gl.createBuffer(),
       bright: gl.createBuffer(),
+      dust: gl.createBuffer(),
       seed: gl.createBuffer(),
       size: gl.createBuffer()
     };
@@ -328,8 +315,7 @@
       const startX = (w - drawW) / 2;
       const startY = (h - drawH) / 2;
 
-      // Clean uniform grid so particles align evenly without streaks or seams
-      const gridCols = Math.min(220, Math.max(90, Math.round(drawW / 2.2)));
+      const gridCols = Math.min(210, Math.max(90, Math.round(drawW / 2.4)));
       const stepPx = drawW / gridCols;
       const gridRows = Math.max(60, Math.floor(drawH / stepPx));
 
@@ -340,41 +326,46 @@
       tctx.drawImage(img, 0, 0, gridCols, gridRows);
       const px = tctx.getImageData(0, 0, gridCols, gridRows).data;
 
-      const cells = [];
+      const points = [];
       for (let y = 0; y < gridRows; y++) {
         for (let x = 0; x < gridCols; x++) {
           const idx = (y * gridCols + x) * 4;
-          const r = px[idx];
-          const g = px[idx + 1];
-          const b = px[idx + 2];
-          const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-          if (lum > 0.05) {
-            cells.push({
-              x: startX + (x + 0.5) * stepPx,
-              y: startY + (y + 0.5) * stepPx,
-              bright: Math.min(1, lum * 1.25)
+          const lum = (0.2126 * px[idx] + 0.7152 * px[idx + 1] + 0.0722 * px[idx + 2]) / 255;
+          if (lum > 0.06) {
+            const jx = (Math.random() - 0.5) * stepPx * 0.85;
+            const jy = (Math.random() - 0.5) * stepPx * 0.85;
+            const isDust = (lum > 0.38 && Math.random() < 0.06) || (lum > 0.14 && Math.random() < 0.025);
+            const scatterX = isDust ? (Math.random() - 0.5) * stepPx * 7.5 : 0;
+            const scatterY = isDust ? (Math.random() - 0.5) * stepPx * 7.5 : 0;
+
+            points.push({
+              x: startX + (x + 0.5) * stepPx + jx + scatterX,
+              y: startY + (y + 0.5) * stepPx + jy + scatterY,
+              bright: Math.min(1, lum * 1.28),
+              isDust: isDust ? 1.0 : 0.0
             });
           }
         }
       }
 
-      const count = Math.min(MAX_DOTS, cells.length);
+      const count = Math.min(MAX_DOTS, points.length);
       dotCount = count;
 
       const startArr = new Float32Array(count * 2);
       const sphereArr = new Float32Array(count * 3);
       const targetArr = new Float32Array(count * 2);
       const brightArr = new Float32Array(count);
+      const dustArr = new Float32Array(count);
       const seedArr = new Float32Array(count);
       const sizeArr = new Float32Array(count);
 
       const goldenAngle = Math.PI * (3 - Math.sqrt(5));
 
       for (let i = 0; i < count; i++) {
-        const c = cells[i];
+        const p = points[i];
 
-        targetArr[i * 2] = c.x * dpr;
-        targetArr[i * 2 + 1] = c.y * dpr;
+        targetArr[i * 2] = p.x * dpr;
+        targetArr[i * 2 + 1] = p.y * dpr;
 
         const side = i % 4;
         let sx, sy;
@@ -401,15 +392,17 @@
         sphereArr[i * 3 + 1] = syUnit;
         sphereArr[i * 3 + 2] = Math.sin(theta) * rAtY;
 
-        brightArr[i] = c.bright;
+        brightArr[i] = p.bright;
+        dustArr[i] = p.isDust;
         seedArr[i] = Math.random();
-        sizeArr[i] = (1.6 + c.bright * 1.4) * dpr;
+        sizeArr[i] = (p.isDust > 0.5 ? 1.3 + Math.random() * 1.4 : 1.45 + p.bright * 1.45) * dpr;
       }
 
       uploadAttr(bufs.start, locs.aStart, 2, startArr);
       uploadAttr(bufs.sphere, locs.aSphere, 3, sphereArr);
       uploadAttr(bufs.target, locs.aTarget, 2, targetArr);
       uploadAttr(bufs.bright, locs.aBright, 1, brightArr);
+      uploadAttr(bufs.dust, locs.aDust, 1, dustArr);
       uploadAttr(bufs.seed, locs.aSeed, 1, seedArr);
       uploadAttr(bufs.size, locs.aSize, 1, sizeArr);
 
@@ -425,7 +418,7 @@
 
     function render() {
       t++;
-      gl.clearColor(0.02, 0.024, 0.031, 1.0);
+      gl.clearColor(0.016, 0.016, 0.02, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT);
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -444,10 +437,6 @@
       gl.uniform1f(locs.uPointerActive, pointer.active ? 1.0 : 0.0);
 
       gl.drawArrays(gl.POINTS, 0, dotCount);
-
-      if (t > ROTATE_END + 95) {
-        note.classList.add("show");
-      }
 
       requestAnimationFrame(render);
     }
